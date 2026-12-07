@@ -979,6 +979,14 @@ public final class String
       @*/
     public /*@ pure @*/ char /*@ non_null @*/ [] toCharArray();
 
+    /*@  public normal_behavior
+      @    requires obj == null;
+      @    ensures \result != null;
+      @  also public behavior
+      @    requires obj != null;
+      @    ensures \result != null;
+      @    signals_only RuntimeException;
+      @*/
     /* FIXME@  public normal_behavior
       @    ensures \result != null;
       @    // FIXME ? \result is fresh?
@@ -1078,6 +1086,9 @@ public final class String
     /* FIXME @  public normal_behavior
       @   ensures \result == Long.toString(l);
       @   ensures \result.length() <= 22;
+      @*/
+    /*@  public normal_behavior
+      @   ensures \result != null;
       @*/
     public static /*@ pure helper non_null @*/ String valueOf(long l);
     
