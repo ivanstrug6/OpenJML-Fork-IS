@@ -25774,7 +25774,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	}
 
 	/** assume (\forall args; guard ==> f_newHeap(args) == f_oldHeap(args)), triggered on f_newHeap(args) so
-	 *  that it yields an old-heap term for any argument the new heap is asked about. The guard states that
+	 *  that it yields an old-heap term for any argument the new heap is asked about; at a branch join it is
+	 *  also stated triggered on f_oldHeap(args) (see below). The guard states that
 	 *  nothing the method can read was written: at a branch join, the branch's condition (the join heap is
 	 *  that branch's heap); for a state change that writes only fields of objects allocated by it, that
 	 *  neither the receiver nor any reference argument is such an object. Any other state change states
@@ -25818,15 +25819,28 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		} else {
 			return;
 		}
-		JCMethodInvocation eNew = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fNew), args.toList());
-		JCMethodInvocation eOld = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fOld), args.toList());
-		eNew.type = eOld.type = fNew.getReturnType();
-		JCExpression body = treeutils.makeImpliesSimp(pos, guard, treeutils.makeEquality(p, eNew, eOld));
-		JmlQuantifiedExpr q = M.at(p).JmlQuantifiedExpr(qforallKind, decls.toList(), null, body);
-		q.triggers = List.<JCExpression>of(eNew);
-		q.type = syms.booleanType;
 		JCStatement note = comment(pos, "No-change axiom for " + msym + " from heap " + oldHeap.heapID + " to heap " + newHeap.heapID, null);
-		JCStatement axiom = M.at(p).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, q);
+		JCStatement axiom = noChangeAssume(pos, fNew, fOld, decls.toList(), args.toList(), guard, false);
+		// A join heap's function is often first applied only inside a quantifier that reads it (e.g. a
+		// postcondition checked in the heap that joins a method's exits), while what is known about the branch
+		// heap is known at the branch's own terms (e.g. the element a loop found inside that branch). The
+		// trigger on the new-heap term never fires there, because the solver holds no new-heap term at that
+		// argument, so the same fact is also stated triggered on the old-heap term: each branch-heap term then
+		// yields the join-heap term at its arguments, which the quantifier can match. Over a join heap this
+		// adds at most one term per branch-heap term and join, since a join writes nothing. The guard is
+		// the branch's condition and reads no binder, so the second statement can use binders of its own.
+		JCStatement fromOld = null;
+		if (havocs == null) {
+			ListBuffer<JCVariableDecl> declsOld = new ListBuffer<>();
+			ListBuffer<JCExpression> argsOld = new ListBuffer<>();
+			int k = 0;
+			for (Type t : fNew.type.getParameterTypes()) {
+				JCVariableDecl d = treeutils.makeVarDef(t, names.fromString("QQNC" + (k++)), ownerSym, p);
+				declsOld.add(d);
+				argsOld.add(treeutils.makeIdent(p, d.sym));
+			}
+			fromOld = noChangeAssume(pos, fNew, fOld, declsOld.toList(), argsOld.toList(), copy(guard), true);
+		}
 		// The guard reads values computed where newHeap begins: the join's branch conditions, or the state
 		// change's precondition, receiver and new object. These axioms go into the current heap's block, which
 		// every path reaches after those values are defined only when every path into the current heap passes
@@ -25835,11 +25849,31 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		// path into it; with no such block it is omitted.
 		if (!heapOnEveryPathTo(newHeap, currentHeap, new HashMap<>())) {
 			JCBlock own = newHeap.methodAxiomsBlock;
-			if (own != null) own.stats = own.stats.append(note).append(axiom);
+			if (own != null) {
+				own.stats = own.stats.append(note).append(axiom);
+				if (fromOld != null) own.stats = own.stats.append(fromOld);
+			}
 			return;
 		}
 		addStat(note);
 		addStat(axiom);
+		if (fromOld != null) addStat(fromOld);
+	}
+
+	/** assume (\forall decls; guard ==> fNew(args) == fOld(args)), with its one trigger on fOld(args) when
+	 *  onOld, else on fNew(args); args are the identifiers of decls. Which term triggers it changes only when
+	 *  the solver instantiates the fact, never what it states. */
+	protected JCStatement noChangeAssume(DiagnosticPosition pos, MethodSymbol fNew, MethodSymbol fOld,
+			List<JCVariableDecl> decls, List<JCExpression> args, JCExpression guard, boolean onOld) {
+		int p = pos.getPreferredPosition();
+		JCMethodInvocation eNew = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fNew), args);
+		JCMethodInvocation eOld = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fOld), args);
+		eNew.type = eOld.type = fNew.getReturnType();
+		JCExpression body = treeutils.makeImpliesSimp(pos, guard, treeutils.makeEquality(p, eNew, eOld));
+		JmlQuantifiedExpr q = M.at(p).JmlQuantifiedExpr(qforallKind, decls, null, body);
+		q.triggers = List.<JCExpression>of(onOld ? eOld : eNew);
+		q.type = syms.booleanType;
+		return M.at(p).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, q);
 	}
 
 	/** True when every path into heap 'to' passes through heap 'from', following each heap's recorded
