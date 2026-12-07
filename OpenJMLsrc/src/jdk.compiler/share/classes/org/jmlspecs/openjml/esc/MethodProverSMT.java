@@ -379,6 +379,12 @@ public class MethodProverSMT {
         }
         // newBlock is the translated version of the method body, for a given split
         JCBlock newblock = translatedMethod.getBody();
+        JCDiagnostic unsupportedJump = jmlesc.assertionAdder.unsupportedJumps.get(methodDecl);
+        if (newblock == null && unsupportedJump != null) {
+            // The method has a jump the verifier cannot model; it is not verified.
+            log.report(unsupportedJump);
+            return factory.makeProverResult(methodDecl,proverToUse,IProverResult.ERROR,null).setOtherInfo(unsupportedJump);
+        }
         String translationFailure = jmlesc.assertionAdder.translationFailures.get(methodDecl);
         if (newblock == null && translationFailure != null) {
             // FinModel patch C3: translating this method for ESC failed (internal exception or an

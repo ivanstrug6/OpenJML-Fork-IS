@@ -1440,6 +1440,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				recordTranslationFailure(pmethodDecl, "inconsistent translation state (" + blockStackFault + ")", null);
 				return null;
 			}
+			if (esc && unsupportedJumps.containsKey(pmethodDecl)) return null; // reported by MethodProverSMT
 			return M.at(methodDecl).Block(0, initialStatements.toList());
 		} catch (JmlNotImplementedException e) {
 			throw e;
@@ -7343,12 +7344,14 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	            var d = newTempDecl(that, uniqueTempString("switchResult_"), that.type);
 	            addStat(d);
 	            currentEnv.yieldIdent = treeutils.makeIdent(that.pos, d.sym);
-	            JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases);
+	            java.util.List<HeapInfo> joinPredecessors = new java.util.ArrayList<>();
+	            JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases, joinPredecessors);
 	            newSwitch.setType(that.type);
 	            newSwitch.hasUnconditionalPattern = that.hasUnconditionalPattern;
 	            newSwitch.patternSwitch = that.patternSwitch;
 	            newSwitch.wasEnumSelector = that.wasEnumSelector;
 	            addStat(newSwitch);
+	            if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
 	            result = eresult = currentEnv.yieldIdent;
 	        }
 	    } finally {
@@ -7564,7 +7567,12 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	    }
 	}
 
-    public JCSwitch switchHelper(DiagnosticPosition pos, boolean isExhaustive, boolean isPatternSwitch, JCExpression switchExpr, List<JCCase> cases) {
+    /** Translates a switch statement or expression. When control can continue after it and its cases end in
+     * different heaps, those heaps are added to joinPredecessors; the caller joins them (joinHeaps) after it
+     * has added the returned switch, so that the join follows every case.
+     */
+    public JCSwitch switchHelper(DiagnosticPosition pos, boolean isExhaustive, boolean isPatternSwitch, JCExpression switchExpr, List<JCCase> cases,
+            java.util.List<HeapInfo> joinPredecessors) {
         boolean hasNullCase = false;
         boolean isEnum = false;
         boolean isString = false;
@@ -7748,9 +7756,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	            var hc = collectedStates.get(0).heapID;
 	            // Skip if no branch had a change in heap state
 	            if (collectedStates.stream().anyMatch(h->h.heapID!=hc)) {
-	                changeState(pos, null, null);
-	                currentHeap.previousHeaps.addAll(collectedStates);
-	                // FIXME - do we need to add a condition into the currentHeap?
+	                joinPredecessors.addAll(collectedStates);
 	            }
 	        }
 	    } finally {
@@ -7765,13 +7771,15 @@ public class JmlAssertionAdder extends JmlTreeScanner {
         addStat(traceableComment(that, that, "switch " + that.getExpression() + " ...", "Selection"));
 		boolean split = that instanceof JmlSwitchStatement && ((JmlSwitchStatement) that).split;
 		if (!split || currentSplit == null || rac || infer) {
-		    JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases);
+		    java.util.List<HeapInfo> joinPredecessors = new java.util.ArrayList<>();
+		    JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases, joinPredecessors);
 		    newSwitch.hasUnconditionalPattern = that.hasUnconditionalPattern;
             newSwitch.patternSwitch = that.patternSwitch;
             newSwitch.wasEnumSelector = that.wasEnumSelector;
 		    ((JmlSwitchStatement) newSwitch).split = ((JmlSwitchStatement) that).split;
 		    // record the translation from old to new AST  // FIXME - this used to be before trabnslating the body. Does it matter?
 		    result = addStat(newSwitch.setType(that.type)); // But actually, statements do not have a type
+		    if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
 		} else {
 	        JCExpression selector = switchCheck(that.selector, that.patternSwitch, that.cases);
 	        JCSwitch newswitch = M.at(that).Switch(selector, null); // cases filled in later, but we need the new tree reference now
@@ -7794,12 +7802,14 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		        popBlock(that);
 		        treeMap.remove(that);
 		        notImplementedW(that, "split switch translation for default with guarded pattern cases");
-		        JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases);
+		        java.util.List<HeapInfo> joinPredecessors = new java.util.ArrayList<>();
+		        JCSwitch newSwitch = switchHelper(that, that.isExhaustive, that.patternSwitch, that.selector, that.cases, joinPredecessors);
 	            newSwitch.hasUnconditionalPattern = that.hasUnconditionalPattern;
 	            newSwitch.patternSwitch = that.patternSwitch;
 	            newSwitch.wasEnumSelector = that.wasEnumSelector;
 		        ((JmlSwitchStatement) newSwitch).split = ((JmlSwitchStatement) that).split;
 		        result = addStat(newSwitch.setType(that.type));
+		        if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
 		        return;
 		    }
 		    // caseToDo == null when the original switch has no default case -- skip if no case condition matches
@@ -8118,6 +8128,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			if (that.resources != null && !that.resources.isEmpty())
 				transformTryWithResources(that);
 			addStat(comment(that, "try ...", null)); // Don't need to trace the try keyword
+			if (that.finalizer != null) triesWithFinally.add(0, that);
 			JCBlock body = convertBlock(that.body);
 
 			List<JCCatch> catchers = null;
@@ -8189,6 +8200,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				catchers = ncatchers.toList();
 			}
 			continuation = Continuation.CONTINUE;
+			triesWithFinally.remove(that); // a jump inside the finally block itself does not pass through it
 			JCBlock finalizer = convertBlock(that.finalizer);
 			if (that.finalizer != null) addFeasibilityCheck(that.finalizer, finalizer, Strings.feas_finally, "at beginning of finally block");
 			List<JCTree> newResources = copy(that.resources);
@@ -8198,6 +8210,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			result = addStat(st);
 			return;
 		} finally {
+			triesWithFinally.remove(that);
 			activeExceptions.clear();
 			activeExceptions = savedActiveExceptions;
 			continuation = Continuation.CONTINUE; // TODO _ can do better than this, e.g. using
@@ -8365,22 +8378,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
             var elseBranchHeap = saveState();
             currentEnv = currentEnv.popEnv();
             if (thenBranchHeap.heapID != elseBranchHeap.heapID) {
-                pushBlock();
-                addStat(comment(that, "If heap change", null));
-                JmlLabeledStatement sttt = markUniqueLocation();
-                addStat(sttt);
-                changeState(that, null, sttt.label);
-                currentHeap.previousHeaps.clear();
-                //System.out.println("ENDED IF " + heapCount + " " + initialHeapState.heapID + " " + thenBranchHeap.heapID + " " + elseBranchHeap.heapID);
-                addStat(popBlock(that));
-                HeapInfo thenHeapInfo = methodEnv.allHeaps.get(thenBranchHeap.heapID); // FIXME - why do we need to look these up?
-                if (thenHeapInfo != thenBranchHeap) System.out.println("MISMATCHED THEN BRANCH HEAP " + thenHeapInfo.heapID + " " + thenBranchHeap.heapID + " " + thenHeapInfo.hashCode() + " " + thenBranchHeap.hashCode());
-                thenHeapInfo.condition = cond;
-                currentHeap.previousHeaps.add(thenHeapInfo);
-                HeapInfo elseHeapInfo = methodEnv.allHeaps.get(elseBranchHeap.heapID);
-                if (elseHeapInfo != elseBranchHeap) System.out.println("MISMATCHED ELSE BRANCH HEAP " + elseHeapInfo.heapID + " " + elseBranchHeap.heapID);
-                elseHeapInfo.condition = treeutils.makeNot(cond, cond);
-                currentHeap.previousHeaps.add(elseHeapInfo);
+                joinHeaps(that, java.util.List.of(thenBranchHeap, elseBranchHeap), "If heap change");
             }
             result = r;
         } else {
@@ -8506,9 +8504,45 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		return dynamicTypes.get(r);
 	}
 
+	/** The try statements with a finally block whose body or catch blocks are being translated, innermost first. */
+	protected java.util.List<JCTry> triesWithFinally = new java.util.ArrayList<>();
+
+	/** Methods that are not proved because the verifier cannot model one of their jumps, with the error that
+	 *  says so; reported when the method would be proved. */
+	public final Map<JmlMethodDecl, JCDiagnostic> unsupportedJumps = new HashMap<>();
+
+	/** The block builder has no path from a finally block to the target of a break or continue that leaves
+	 *  the try statement through it, so a method with such a jump cannot be proved: the jump is recorded as an
+	 *  error against the method, and the method's translation is discarded (convertMethodBodyNoInit). Jumps
+	 *  to a target inside the innermost try statement with a finally block do not pass through that block. */
+	protected void refuseJumpOutOfTryFinally(JCTree jump, /*@ nullable */ JCTree target) {
+		if (!esc || triesWithFinally.isEmpty() || methodDecl == null) return;
+		JCTry innermost = triesWithFinally.get(0);
+		if (target != null && (encloses(innermost.body, target) || encloses(innermost.catchers, target))) return;
+		unsupportedJumps.putIfAbsent(methodDecl, utils.errorDiag(log.currentSource(), jump, "jml.message",
+				"The verifier does not support break or continue out of a try-finally block"));
+	}
+
+	/** Whether target is one of the given trees or inside one of them. */
+	protected static boolean encloses(/*@ nullable */ Object trees, JCTree target) {
+		boolean[] found = { false };
+		JmlTreeScanner finder = new JmlTreeScanner() {
+			@Override
+			public void scan(JCTree t) {
+				if (found[0] || t == null) return;
+				if (t == target) { found[0] = true; return; }
+				super.scan(t);
+			}
+		};
+		if (trees instanceof JCTree t) finder.scan(t);
+		else if (trees instanceof List<?> l) for (Object o : l) if (o instanceof JCTree t) finder.scan(t);
+		return found[0];
+	}
+
 	// OK
 	@Override
 	public void visitBreak(JCBreak that) {
+		refuseJumpOutOfTryFinally(that, that.target);
 		addTraceableComment(that);
 		// Turn off any current exception if there is a break,
 		// including breaks without labels in switch and loop statements
@@ -8534,6 +8568,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	// OK
 	@Override
 	public void visitContinue(JCContinue that) {
+		refuseJumpOutOfTryFinally(that, that.target);
 		addTraceableComment(that);
 		// Turn off any current exception if there is a break,
 		// including breaks without labels in switch and loop statements
@@ -8601,9 +8636,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			result = br;
 			return;
 
-		} else if (resultExpr != null && !translatingLambda) {
+		} else if (!translatingLambda && (resultExpr != null || (esc && terminationSym != null))) {
 
-			// Record the value of the termination location
+			// Record the value of the termination location: a finally block that the return passes through
+			// continues to the method's exit, not to the statement after its try, only when it is non-zero.
+			// A return without a value needs it as much as one with a value.
 			JCIdent id = treeutils.makeIdent(p, terminationSym);
 			JCLiteral intlit = treeutils.makeIntLiteral(p, that.pos);
 			JCStatement stat = treeutils.makeAssignStat(p, id, intlit);
@@ -10333,31 +10370,44 @@ public class JmlAssertionAdder extends JmlTreeScanner {
         exits.add(currentHeap);
         int hc = currentHeap.heapID;
         if (exits.stream().allMatch(h -> h.heapID == hc)) return;
-        int p = pos.getPreferredPosition();
         ListBuffer<JCStatement> savedStatements = currentStatements;
         currentStatements = finalizeStats;
         try {
-            Map<Integer, HeapInfo> links = new java.util.LinkedHashMap<>();
-            for (HeapInfo h : exits) {
-                if (links.containsKey(h.heapID)) continue;
-                // A separate HeapInfo per link: an exit heap may also be a branch of an if join, whose
-                // condition is held in that heap's own HeapInfo.
-                HeapInfo link = new HeapInfo(h.heapID, null, h.label);
-                link.condition = newTemp(treeutils.makeEquality(p, treeutils.makeIdent(p, heapSym),
-                        treeutils.makeIntLiteral(p, h.heapID)));
-                links.put(h.heapID, link);
-            }
-            pushBlock();
-            addStat(comment(pos, "Exit heap join", null));
-            JmlLabeledStatement mark = markUniqueLocation();
-            addStat(mark);
-            changeState(pos, null, mark.label);
-            currentHeap.previousHeaps.clear();
-            currentHeap.previousHeaps.addAll(links.values());
-            addStat(popBlock(pos));
+            joinHeaps(pos, exits, "Exit heap join");
         } finally {
             currentStatements = savedStatements;
         }
+    }
+
+    /** Starts the heap of a point where paths from several heaps meet; called after the statement whose paths
+     * meet there has been added. The new heap is linked to each distinct predecessor heap under its own
+     * condition, that the heap counter holds that predecessor's id: every state change assigns the counter,
+     * so on each path that reaches this point the counter names the last heap the path entered, and a fact
+     * relating the new heap to a predecessor holds only on the paths that come from that predecessor. The
+     * conditions are read before this join assigns the counter again. Each link is a HeapInfo of its own, so
+     * a heap that precedes several joins holds no condition itself and one join's condition never replaces
+     * another's.
+     */
+    protected void joinHeaps(DiagnosticPosition pos, java.util.Collection<HeapInfo> predecessors, String what) {
+        int p = pos.getPreferredPosition();
+        Map<Integer, HeapInfo> links = new java.util.LinkedHashMap<>();
+        for (HeapInfo h : predecessors) {
+            if (links.containsKey(h.heapID)) continue;
+            HeapInfo link = new HeapInfo(h.heapID, null, h.label);
+            if (esc || infer) {
+                link.condition = newTemp(treeutils.makeEquality(p, treeutils.makeIdent(p, heapSym),
+                        treeutils.makeIntLiteral(p, h.heapID)));
+            }
+            links.put(h.heapID, link);
+        }
+        pushBlock();
+        addStat(comment(pos, what, null));
+        JmlLabeledStatement mark = markUniqueLocation();
+        addStat(mark);
+        changeState(pos, null, mark.label);
+        currentHeap.previousHeaps.clear();
+        currentHeap.previousHeaps.addAll(links.values());
+        addStat(popBlock(pos));
     }
 
 	protected JCIdent currentFresh = null;
@@ -13221,11 +13271,13 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	
 	public void makeMethodHavocAxiom(DiagnosticPosition pos, Type receiverType, MethodSymbol calleeMethodSym, Type returnType, Object havocs,
 	                        java.util.List<StoreRefGroup> readItems, List<JCExpression> args) {
-	    int hc = currentHeap.heapID;
-        //System.out.println("HAVOCAXIOM " + calleeMethodSym + " " + hc + " " + args);
 	    try {
-	        var heapInfo = currentHeap;
+	        // The call is evaluated in the heap of its state label (e.g. the pre-state for a call in \old), which
+	        // is the heap getNewMethodSymbol names the call's function after; the axioms relate that heap to its
+	        // own predecessors.
+	        var heapInfo = currentEnv.stateLabel == null ? currentHeap : labelPropertiesStore.get(currentEnv.stateLabel).heap;
 	        if (heapInfo == null) return; // FIXME - can happen for a constructor checking static invariants that contain method calls
+	        int hc = heapInfo.heapID;
 	        //System.out.println(" CALLING FOR " + calleeMethodSym + " " + hc + " " + heapInfo.heapID + " " + heapInfo.previousHeaps);
 	        if (heapInfo.previousHeaps.isEmpty()) return;
 	        for (var oldHeapInfo: heapInfo.previousHeaps) {
