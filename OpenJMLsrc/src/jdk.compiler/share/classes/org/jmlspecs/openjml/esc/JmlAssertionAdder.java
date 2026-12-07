@@ -19235,6 +19235,16 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		return id;
 	}
 
+	/** Copies expr with each use of an old name replaced by its initialiser, as
+	 * given in oldNames. The copy is made on the tree and by symbol, so a
+	 * quantifier in expr that binds a variable named like one the initialiser
+	 * reads gets a fresh variable and cannot capture it. Returns expr itself
+	 * when there are no old names. */
+	private JCExpression substituteOldNames(JCExpression expr, Map<Object, JCExpression> oldNames) {
+		if (oldNames.isEmpty()) return expr;
+		return JmlTreeSubstitute.substitute(M, expr, new HashMap<>(oldNames));
+	}
+
 	/** Makes an \old expression */
 	public JmlMethodInvocation makeOld(int pos, JCExpression arg, Name label) {
 		return makeOld(pos, arg, label, labelPropertiesStore.get(label));
@@ -25510,6 +25520,12 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 						pre = copy(pre);
 						pre.pos = cs.pos;
 					}
+					// The old names of this spec case, each mapped to its initialiser with the
+					// earlier old names already replaced. An axiom is a single formula with no
+					// statement list to declare them in, so each use is replaced by the
+					// initialiser itself; that is exact because the axiom is stated over the heap
+					// at the call, which is the entry state the old names are evaluated in.
+					Map<Object, JCExpression> oldNames = new HashMap<>();
 					try {
 						JmlMethodClause mcc = null; // Remember the first requires clause in the specification case
 						currentStatements = ignore;
@@ -25520,13 +25536,20 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 										mcc = clause;
 									JmlMethodClauseExpr mce = (JmlMethodClauseExpr) clause;
 									// convertJML will use paramActuals
-									JCExpression e = convertNoSplitClauseExpression(clause, mce.expression, pre); // Might throw an exception
+									JCExpression e = convertNoSplitClauseExpression(clause,
+											substituteOldNames(mce.expression, oldNames), pre); // Might throw an exception
 									pre = treeutils.makeAndSimp(pre.pos, pre, e);
 								}
 								if (clause.clauseKind == MethodDeclClauseExtension.oldClause) {
-									notImplemented(clause,
-											"method axioms with old clauses: method " + msym.toString(),
-											clause.source());
+									for (JCVariableDecl decl : ((JmlMethodClauseDecl) clause).decls) {
+										if (decl.init == null) {
+											notImplemented(clause,
+													"method axioms with an old name that has no initialiser: method " + msym.toString(),
+													clause.source());
+											continue;
+										}
+										oldNames.put(decl.sym, substituteOldNames(decl.init, oldNames));
+									}
 								}
 							} catch (JmlNotImplementedException e) {
 								notImplemented("requires clause containing ", e, clause.source());
@@ -25558,7 +25581,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 								currentStatements = ignore;
 								// addStat(comment(clause));
 								// Note - convertJML uses resultExpr and currentEnv.currentReceiver and paramActuals
-								JCExpression e = convertNoSplitClauseExpression(clause, enclause.expression, condition);
+								JCExpression e = convertNoSplitClauseExpression(clause,
+										substituteOldNames(enclause.expression, oldNames), condition);
 								//if (msym.toString().contains("empty")) System.out.println("MAX FOR " + enclause + " IS " + e);
 								if (treeutils.isFalseLit(e)) {
 									JCExpression not = treeutils.makeNot(pre, copy(pre));
