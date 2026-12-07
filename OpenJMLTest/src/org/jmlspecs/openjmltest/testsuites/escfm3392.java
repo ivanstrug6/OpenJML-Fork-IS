@@ -146,10 +146,11 @@ public class escfm3392 extends EscBase {
     public void test3392NoInternalError() throws Exception {
         addOptions("--no-smt-strings");
         helpOnDisk("/tmp/escfm3392/crash", "E"
-                ,"/tmp/escfm3392/crash/src/p/E.java:5: verify: The prover cannot establish an assertion (Postcondition) in method f",9
-                ,"/tmp/escfm3392/crash/src/p/E.jml:4: verify: Associated declaration",9
-                ,"/tmp/escfm3392/crash/src/p/E.java:5: verify: The prover cannot establish an assertion (Postcondition) in method f",9
-                ,"/tmp/escfm3392/crash/src/p/E.jml:5: verify: Associated declaration",9
+                ,anyorder(
+                    seq("/tmp/escfm3392/crash/src/p/E.java:5: verify: The prover cannot establish an assertion (Postcondition) in method f",9
+                       ,"/tmp/escfm3392/crash/src/p/E.jml:4: verify: Associated declaration",9),
+                    seq("/tmp/escfm3392/crash/src/p/E.java:5: verify: The prover cannot establish an assertion (Postcondition) in method f",9
+                       ,"/tmp/escfm3392/crash/src/p/E.jml:5: verify: Associated declaration",9))
                 ,"/tmp/escfm3392/crash/src/p/G.java:19: verify: The prover cannot establish an assertion (Postcondition) in method make",9
                 ,"/tmp/escfm3392/crash/src/p/G.jml:26: verify: Associated declaration",9
                 );
