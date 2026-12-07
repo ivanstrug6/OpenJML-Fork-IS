@@ -746,9 +746,9 @@ public class escstrings extends EscBase {
                 );
     }
 
-    /** CONTROL: long-to-String concatenation stays unspecified by design. */
+    /** String.valueOf(long) is specified, so the concatenation proves. */
     @Test
-    public void testLongConcatStillUnspecifiedControl() {
+    public void testLongConcatProves() {
         addOptions("--no-smt-strings");
         helpEsc("tt.A", """
                 package tt;
@@ -759,8 +759,6 @@ public class escstrings extends EscBase {
                     }
                 }
                 """
-                ,"/tt/A.java:5: verify: The prover cannot establish an assertion (ExceptionList) in method m",49
-                ,"/tt/A.java:3: verify: Associated declaration",9
                 );
     }
 }
