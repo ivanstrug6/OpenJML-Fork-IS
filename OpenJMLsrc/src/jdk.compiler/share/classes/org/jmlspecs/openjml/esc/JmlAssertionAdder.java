@@ -344,6 +344,10 @@ public class JmlAssertionAdder extends JmlTreeScanner {
     /** The symbol to go with terminationName. */
     protected VarSymbol terminationSym = null;
 
+    /** The heap state at each return statement of the method being translated; the postconditions are
+     * checked in a heap that joins these states (see joinExitHeaps). */
+    protected java.util.List<HeapInfo> methodExitHeaps = null;
+
     //////////////////////////////////////////////////////////////////////////////////
     // Items that change in the course of translating a method
 	
@@ -891,6 +895,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		VarSymbol savedResultSym = this.resultSym;
 		JCExpression savedResultExpr = this.resultExpr;
 		VarSymbol savedTerminationSym = this.terminationSym;
+		java.util.List<HeapInfo> savedMethodExitHeaps = this.methodExitHeaps;
+		this.methodExitHeaps = new java.util.ArrayList<>();
 		int savedFreshnessReferenceCount = this.freshnessReferenceCount;
 		this.freshnessReferenceCount = 0;
 		ListBuffer<JCStatement> prevStats = initialStatements;
@@ -1382,6 +1388,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			popMapSymbols(savedMapSymbols);
 			//boolean markedForNoPost = (pmethodDecl.mods.flags & Flags.AUXILIARY) != 0;
             //System.out.println("AUX " + methodDecl.sym + " " + markedForNoPost + " " + continuation);
+			if ((esc || infer) && !isRefiningBranch && continuation == Continuation.CONTINUE)
+				joinExitHeaps(methodDecl, outerFinalizeStats);
 			outerFinalizeStats.add(comment(methodDecl, "Check Invariants", null));
 			if (!isRefiningBranch && continuation == Continuation.CONTINUE)
 				addPostConditions(outerFinalizeStats);
@@ -1478,6 +1486,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			this.resultExpr = savedResultExpr;
 			this.exceptionSym = savedExceptionSym;
 			this.terminationSym = savedTerminationSym;
+			this.methodExitHeaps = savedMethodExitHeaps;
 			this.oldStatements = savedOldStatements;
 			this.currentStatements = null;
 			this.paramActuals_ = savedParamActuals;
@@ -8565,6 +8574,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			stat = treeutils.makeAssignStat(p, id, treeutils.nullLit);
 			addStat(stat);
 		}
+		if (!translatingLambda && methodExitHeaps != null) methodExitHeaps.add(saveState());
 		continuation = Continuation.EXIT;
 
         addFeasibilityCheck(that, currentStatements, Strings.feas_return, "at return statement");
@@ -10266,6 +10276,46 @@ public class JmlAssertionAdder extends JmlTreeScanner {
     
     private HeapInfo saveState() {
         return currentHeap;
+    }
+
+    /** The postconditions are translated once, in the outer finally block that every exit reaches. A heap's
+     * function axioms are emitted in the block of the state change that created that heap, so the functions of
+     * a heap that only some exits pass through (e.g. the fall-through after an early return) are undefined on the
+     * other exits. When the exits end in different heaps, this starts a new heap in the finally block, so the
+     * axioms of every function the postconditions use are on every exit path, and links it to each exit heap
+     * under the condition that execution left through that heap. The heap counter identifies that heap because
+     * every state change assigns it; the condition is read before this join assigns it again.
+     */
+    protected void joinExitHeaps(DiagnosticPosition pos, ListBuffer<JCStatement> finalizeStats) {
+        java.util.List<HeapInfo> exits = new java.util.ArrayList<>(methodExitHeaps);
+        exits.add(currentHeap);
+        int hc = currentHeap.heapID;
+        if (exits.stream().allMatch(h -> h.heapID == hc)) return;
+        int p = pos.getPreferredPosition();
+        ListBuffer<JCStatement> savedStatements = currentStatements;
+        currentStatements = finalizeStats;
+        try {
+            Map<Integer, HeapInfo> links = new java.util.LinkedHashMap<>();
+            for (HeapInfo h : exits) {
+                if (links.containsKey(h.heapID)) continue;
+                // A separate HeapInfo per link: an exit heap may also be a branch of an if join, whose
+                // condition is held in that heap's own HeapInfo.
+                HeapInfo link = new HeapInfo(h.heapID, null, h.label);
+                link.condition = newTemp(treeutils.makeEquality(p, treeutils.makeIdent(p, heapSym),
+                        treeutils.makeIntLiteral(p, h.heapID)));
+                links.put(h.heapID, link);
+            }
+            pushBlock();
+            addStat(comment(pos, "Exit heap join", null));
+            JmlLabeledStatement mark = markUniqueLocation();
+            addStat(mark);
+            changeState(pos, null, mark.label);
+            currentHeap.previousHeaps.clear();
+            currentHeap.previousHeaps.addAll(links.values());
+            addStat(popBlock(pos));
+        } finally {
+            currentStatements = savedStatements;
+        }
     }
 
 	protected JCIdent currentFresh = null;
