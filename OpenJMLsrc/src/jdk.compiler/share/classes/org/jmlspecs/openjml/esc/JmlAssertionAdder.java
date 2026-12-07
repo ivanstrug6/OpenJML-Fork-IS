@@ -25325,11 +25325,38 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		ListBuffer<JCStatement> check = pushBlock();
 		ListBuffer<JCStatement> savedForAxioms = currentStatements;
 		
+		// The axioms are stated over the heap at the call, which is the entry state of
+		// msym, so a pre-state reference in msym's own specs reads that same heap:
+		// \old(e), \pre(e) and \past(e) mean plain e. msym is pure, so it changes no
+		// existing state and \not_modified(x) is true. Converting these operators
+		// instead would read the pre-state of the method being verified, which is a
+		// different state once the heap has changed before the call. A labelled form
+		// names a state of its own and is left as written. Returns expr itself when
+		// it has none of these operators.
+		java.util.function.UnaryOperator<JCExpression> atCallEntry = expr -> {
+		    boolean[] rewritten = { false };
+		    JCExpression out = new JmlTreeCopier(context, M) {
+		        @Override
+		        public JCTree visitJmlMethodInvocation(JmlMethodInvocation mi, Void p) {
+		            if ((mi.kind == oldKind || mi.kind == preKind || mi.kind == pastKind) && mi.args.size() == 1) {
+		                rewritten[0] = true;
+		                return copy(mi.args.head, p);
+		            }
+		            if (mi.kind == notModifiedKind) {
+		                rewritten[0] = true;
+		                return treeutils.makeBooleanLiteral(mi.pos, true);
+		            }
+		            return super.visitJmlMethodInvocation(mi, p);
+		        }
+		    }.copy(expr);
+		    return rewritten[0] ? out : expr;
+		};
+
 		TypeSpecs typeSpecs = specs.get((ClassSymbol)msym.owner);
 		JCExpression invs = treeutils.trueLit;
 		if (!isHelper(msym)) for (var cl: typeSpecs.clauses) {
 		    if (cl instanceof JmlTypeClauseExpr clex && cl.clauseType == invariantClause && (!isStatic || hasStatic(clex.modifiers))) {
-		        invs = treeutils.makeAndSimp(invs, invs, clex.expression);
+		        invs = treeutils.makeAndSimp(invs, invs, atCallEntry.apply(clex.expression));
 		    }
 		}
 
@@ -25537,7 +25564,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 									JmlMethodClauseExpr mce = (JmlMethodClauseExpr) clause;
 									// convertJML will use paramActuals
 									JCExpression e = convertNoSplitClauseExpression(clause,
-											substituteOldNames(mce.expression, oldNames), pre); // Might throw an exception
+											atCallEntry.apply(substituteOldNames(mce.expression, oldNames)), pre); // Might throw an exception
 									pre = treeutils.makeAndSimp(pre.pos, pre, e);
 								}
 								if (clause.clauseKind == MethodDeclClauseExtension.oldClause) {
@@ -25582,7 +25609,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 								// addStat(comment(clause));
 								// Note - convertJML uses resultExpr and currentEnv.currentReceiver and paramActuals
 								JCExpression e = convertNoSplitClauseExpression(clause,
-										substituteOldNames(enclause.expression, oldNames), condition);
+										atCallEntry.apply(substituteOldNames(enclause.expression, oldNames)), condition);
 								//if (msym.toString().contains("empty")) System.out.println("MAX FOR " + enclause + " IS " + e);
 								if (treeutils.isFalseLit(e)) {
 									JCExpression not = treeutils.makeNot(pre, copy(pre));
