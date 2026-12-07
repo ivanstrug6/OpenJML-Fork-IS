@@ -4587,6 +4587,48 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		discoveredFields.stats = discoveredFields.stats.append(bl);
 	}
 
+	/** Heap well-formedness in the pre-state for a reference field the method reads: a field of an object
+	 *  that existed before the method began holds null or an object that also existed then (allocation
+	 *  counter at most 0). Stated once per field in the block at the method's start, so it constrains only
+	 *  the field's pre-state values; a later write gives the field a new value that this fact does not
+	 *  mention, and an object allocated during the method is outside its guard. It is what lets the prover
+	 *  tell a value read from the pre-state heap apart from an object allocated during the method. */
+	protected void addPreStateFieldAllocated(DiagnosticPosition pos, Symbol s) {
+		if (!esc || discoveredFields == null || allocSym == null) return;
+		if (!(s instanceof VarSymbol) || !(s.owner instanceof ClassSymbol) || s.type == null) return;
+		if (!s.type.isReference() || utils.isJavaOrJmlPrimitiveType(s.type) || isDataGroup(s.type)) return;
+		if (utils.isModel(s) || Utils.isJML(s.owner.flags()) || localVariables.containsKey(s)) return;
+		// The receiver symbols this and super are owned by their class like a field, but are a single
+		// reference value (one constant), not a field with a value per object.
+		if (s.name == names._this || s.name == names._super) return;
+		// JML's built-in types (\bigint, \real, \TYPE, \array, ...) are values, not Java objects: their
+		// fields have no per-object value in the heap and no allocation counter to state.
+		if (jmltypes.isJmlType(s.owner.type)) return;
+		int p = pos.getPreferredPosition();
+		JmlStatementExpr st;
+		if (utils.isJMLStatic(s)) {
+			JCExpression fa = treeutils.makeSelect(p, treeutils.makeType(p, s.owner.type), s);
+			JCExpression e = treeutils.makeOr(p, treeutils.makeEqNull(p, fa), allocCounterLE(pos, copy(fa), 0));
+			st = treeutils.makeAssume(pos, Label.IMPLICIT_ASSUME, e);
+		} else {
+			Symbol ownerSym = inClassDecl() ? classDecl.sym : methodDecl.sym;
+			JCVariableDecl d = treeutils.makeVarDef(types.erasure(s.owner.type), names.fromString("QQWF"), ownerSym, p);
+			JCExpression o = treeutils.makeIdent(p, d.sym);
+			JCFieldAccess fa = treeutils.makeSelect(p, o, s);
+			JCExpression guard = treeutils.makeAnd(p, treeutils.makeNotNull(p, treeutils.makeIdent(p, d.sym)),
+					allocCounterLE(pos, treeutils.makeIdent(p, d.sym), 0));
+			JCExpression value = treeutils.makeOr(p, treeutils.makeEqNull(p, copy(fa)), allocCounterLE(pos, copy(fa), 0));
+			JmlQuantifiedExpr q = M.at(p).JmlQuantifiedExpr(qforallKind, List.<JCVariableDecl>of(d), null,
+					treeutils.makeImpliesSimp(pos, guard, value));
+			q.triggers = List.<JCExpression>of(fa);
+			q.type = syms.booleanType;
+			st = treeutils.makeAssume(pos, Label.IMPLICIT_ASSUME, q);
+		}
+		st.sourcefile = log.currentSourceFile();
+		st.associatedPos = p;
+		discoveredFields.stats = discoveredFields.stats.append(st);
+	}
+
 	protected void addFinalStaticField(JCFieldAccess convertedfa) {
 		// FIXME - check visibility? already checked?
 		JmlStatementExpr st = null;
@@ -13204,23 +13246,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	                continue;
 	            }
 	            //System.out.println("HEAPFUCNAXIOM " + calleeMethodSym + " " + hc + " " + newCalleeSym + " " + oldHeapInfo.heapID + " " + oldMethodSym);
-	            ListBuffer<JCVariableDecl> quantDecls = new ListBuffer<>();
-	            ListBuffer<JCExpression> argList1 = new ListBuffer<>();
-	            ListBuffer<JCExpression> argList2 = new ListBuffer<>();
-	            //System.out.println("CALLEE " + calleeMethodSym + " " + calleeMethodSym.getReceiverType() + " " + calleeMethodSym.getParameters() + " " + calleeMethodSym.getReturnType());
-	            JCVariableDecl d;
-	            if (newCalleeSym.getParameters() != null) for (var p: newCalleeSym.getParameters()) {
-	                d = newTempDecl(pos, p.type);
-	                quantDecls.add(d);
-	                argList1.add(M.at(pos).Ident(d.sym));
-	                argList2.add(M.at(pos).Ident(d.sym));
-	            }
-	            var e1 = M.at(pos).Apply(List.<JCExpression>nil(), M.Ident(newCalleeSym), argList1.toList());
-	            var e2 = M.at(pos).Apply(List.<JCExpression>nil(), M.Ident(oldMethodSym), argList2.toList());
-	            e1.type = e2.type = returnType;
-	            JCExpression ee = treeutils.makeEquality(pos.getPreferredPosition(), e1,  e2);
-	            ee = M.at(pos).JmlQuantifiedExpr(qforallKind, quantDecls.toList(), treeutils.trueLit, ee);
-	            JCStatement noChangeAxiom = M.at(pos).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, ee);
+	            // The quantified form of this no-change fact is stated once per method and pair of heaps by
+	            // addNoChangeAxioms; here only this call's own arguments are related.
 	            JCExpression e3 = M.at(pos).Apply(List.<JCExpression>nil(), M.Ident(newCalleeSym), copy(args));
 	            JCExpression e4 = M.at(pos).Apply(List.<JCExpression>nil(), M.Ident(oldMethodSym), copy(args));
 	            e3.type = e4.type = returnType;
@@ -17840,7 +17867,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			if (utils.isJMLStatic(s) && (s.flags_field & Flags.FINAL) != 0) {
 				addFinalStaticField(newfa);
 			} else {
-				utils.note(true, "No invariants created for " + that);
+				addPreStateFieldAllocated(that, s);
 			}
 		}
 		if (esc && sym == syms.lengthVar && jmltypes.isArray(trexpr.type)) {  // lengthVar only applies to Java arrays
@@ -18212,7 +18239,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					&& !isFormal(sym, (MethodSymbol) sym.owner)) {
 				addLocalVar(that);
 			} else {
-				utils.note(true, "No invariants created for " + that);
+				addPreStateFieldAllocated(that, sym);
 			}
 		}
 		
@@ -25505,6 +25532,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					//if (msym.toString().contains("empty")) System.out.println("METHOD AXIOM " + msym + " " + e);
 				}
 			}
+			if (!isFunction && useNamesForHeap && !newDeclsList.isEmpty()) {
+				HeapInfo axiomHeap = currentEnv.stateLabel == null ? currentHeap
+						: labelPropertiesStore.get(currentEnv.stateLabel).heap;
+				addNoChangeAxioms(callLocation, msym, axiomHeap);
+			}
 		} catch (Exception e) { // FIXME - intentional aborts should be passed alont
 			utils.unexpectedException(e, "ADD METHOD AXIOMS");
 		} finally {
@@ -25543,6 +25575,113 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	}
 
 	Map<Integer, Map<Symbol, MethodSymbol>> heapMethods = new HashMap<>();
+
+	/** The (method, new heap id, old heap id) triples whose quantified no-change axiom is already stated. */
+	java.util.Set<java.util.List<Object>> noChangeAxiomsAdded = new java.util.HashSet<>();
+
+	/** States, for the pure method msym, the quantified no-change axioms between heap h and each heap it
+	 *  directly follows, and between each heap directly following h and h. A per-call instantiation only
+	 *  relates the two heaps' functions at that call's own arguments; a fact quantified over the old heap's
+	 *  function (e.g. over every element of a list) needs an old-heap term at whatever index the solver
+	 *  chooses, and calls inside a quantifier body produce no per-call instantiation at all. Both pairings
+	 *  are needed because either heap's function may be created first. */
+	protected void addNoChangeAxioms(DiagnosticPosition pos, MethodSymbol msym, HeapInfo h) {
+		if (h == null || methodEnv == null) return;
+		for (var prev : h.previousHeaps) addNoChangeAxiom(pos, msym, h, prev);
+		for (var next : methodEnv.allHeaps.values()) {
+			for (var p : next.previousHeaps) {
+				if (p.heapID == h.heapID) addNoChangeAxiom(pos, msym, next, h);
+			}
+		}
+	}
+
+	/** assume (\forall args; guard ==> f_newHeap(args) == f_oldHeap(args)), triggered on f_newHeap(args) so
+	 *  that it yields an old-heap term for any argument the new heap is asked about. The guard states that
+	 *  nothing the method can read was written: at a branch join, the branch's condition (the join heap is
+	 *  that branch's heap); for a state change that writes only fields of objects allocated by it, that
+	 *  neither the receiver nor any reference argument is such an object. Any other state change states
+	 *  nothing here. The guard carries no precondition of the method: under it both heaps hold the same
+	 *  state for every argument, and outside the precondition both function values are constrained
+	 *  only by the same result-type facts, so the equality holds for every argument. */
+	protected void addNoChangeAxiom(DiagnosticPosition pos, MethodSymbol msym, HeapInfo newHeap, HeapInfo oldHeap) {
+		if (newHeap.heapID == oldHeap.heapID) return;
+		// A state entered with no writes from a single predecessor (the heap that starts a method's or a
+		// static initialization's translation) holds exactly that predecessor's state: the two are the same
+		// heap, so the axiom would only state f(args) == f(args) under two names, and its trigger would
+		// spend the solver's instantiation budget on every application of f.
+		if (newHeap.havocs == null && newHeap.previousHeaps.size() == 1) return;
+		MethodSymbol fNew = getNewMethodSymbol(msym, newHeap.heapID);
+		MethodSymbol fOld = getNewMethodSymbol(msym, oldHeap.heapID);
+		if (fNew == null || fOld == null) return;
+		if (!noChangeAxiomsAdded.add(java.util.List.of(msym, newHeap.heapID, oldHeap.heapID))) return;
+		int p = pos.getPreferredPosition();
+		Symbol ownerSym = inClassDecl() ? classDecl.sym : methodDecl.sym;
+		ListBuffer<JCVariableDecl> decls = new ListBuffer<>();
+		ListBuffer<JCExpression> args = new ListBuffer<>();
+		int i = 0;
+		for (Type t : fNew.type.getParameterTypes()) {
+			JCVariableDecl d = treeutils.makeVarDef(t, names.fromString("QQNC" + (i++)), ownerSym, p);
+			decls.add(d);
+			args.add(treeutils.makeIdent(p, d.sym));
+		}
+		if (decls.isEmpty()) return;
+
+		JCExpression guard;
+		Object havocs = newHeap.havocs;
+		if (havocs == null) {
+			// No locations written and several predecessors: the heap at a branch join, equal to the branch
+			// heap exactly when that branch's condition holds. A join whose branch conditions were not
+			// recorded states nothing.
+			if (oldHeap.condition == null) return;
+			guard = oldHeap.condition;
+		} else if (havocs instanceof java.util.List<?> writes) {
+			guard = allocationOnlyGuard(pos, newHeap, writes, fNew, args.toList());
+			if (guard == null) return;
+		} else {
+			return;
+		}
+		JCMethodInvocation eNew = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fNew), args.toList());
+		JCMethodInvocation eOld = M.at(p).Apply(List.<JCExpression>nil(), M.at(p).Ident(fOld), args.toList());
+		eNew.type = eOld.type = fNew.getReturnType();
+		JCExpression body = treeutils.makeImpliesSimp(pos, guard, treeutils.makeEquality(p, eNew, eOld));
+		JmlQuantifiedExpr q = M.at(p).JmlQuantifiedExpr(qforallKind, decls.toList(), null, body);
+		q.triggers = List.<JCExpression>of(eNew);
+		q.type = syms.booleanType;
+		addStat(comment(pos, "No-change axiom for " + msym + " from heap " + oldHeap.heapID + " to heap " + newHeap.heapID, null));
+		addStat(M.at(p).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, q));
+	}
+
+	/** For a state change whose every written location is a field of some object (an allocation by a pure
+	 *  constructor writes only the new object's fields), returns: every written object is allocated after the
+	 *  label preceding the change, and neither the receiver nor any reference argument is a written object.
+	 *  Every object that existed before then keeps its state, so the method's value at such arguments is
+	 *  unchanged. Returns null when some written location is anything else. */
+	protected /*@ nullable */ JCExpression allocationOnlyGuard(DiagnosticPosition pos, HeapInfo newHeap, java.util.List<?> writes,
+			MethodSymbol fNew, List<JCExpression> args) {
+		if (newHeap.label == null) return null;
+		LabelProperties props = labelPropertiesStore.get(newHeap.label);
+		if (props == null) return null;
+		int allocAtLabel = props.allocCounter;
+		int p = pos.getPreferredPosition();
+		JCExpression guard = treeutils.trueLit;
+		for (Object o : writes) {
+			if (!(o instanceof StoreRefGroup g)) return null;
+			JCExpression groupOk = treeutils.trueLit;
+			for (var item : g.items) {
+				if (item.kind == StoreRefGroup.Kind.NOTHING) continue;
+				if (item.kind != StoreRefGroup.Kind.INSTANCE_FIELD || item.receiver == null) return null;
+				JCExpression fresh = freshTest(pos, item.receiver, allocAtLabel);
+				if (fresh == null) return null;
+				groupOk = treeutils.makeAndSimp(p, groupOk, fresh);
+				for (JCExpression a : args) {
+					if (a.type == null || a.type.isPrimitive() || utils.isJavaOrJmlPrimitiveType(a.type)) continue;
+					groupOk = treeutils.makeAndSimp(p, groupOk, treeutils.makeNeqObject(p, a, item.receiver));
+				}
+			}
+			guard = treeutils.makeAndSimp(p, guard, treeutils.makeImpliesSimp(pos, g.guard, groupOk));
+		}
+		return treeutils.isTrueLit(guard) ? null : guard;
+	}
 
     public MethodSymbol getNewMethodSymbol(MethodSymbol msym) {
         Integer hc = currentEnv.stateLabel == null ? currentHeap.heapID : labelPropertiesStore.get(currentEnv.stateLabel).heap.heapID;
