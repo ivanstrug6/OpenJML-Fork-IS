@@ -379,11 +379,11 @@ public class MethodProverSMT {
         }
         // newBlock is the translated version of the method body, for a given split
         JCBlock newblock = translatedMethod.getBody();
-        JCDiagnostic unsupportedJump = jmlesc.assertionAdder.unsupportedJumps.get(methodDecl);
-        if (newblock == null && unsupportedJump != null) {
-            // The method has a jump the verifier cannot model; it is not verified.
-            log.report(unsupportedJump);
-            return factory.makeProverResult(methodDecl,proverToUse,IProverResult.ERROR,null).setOtherInfo(unsupportedJump);
+        java.util.Map<Object, JCDiagnostic> refusals = jmlesc.assertionAdder.methodRefusals.get(methodDecl);
+        if (newblock == null && refusals != null && !refusals.isEmpty()) {
+            // The translation would not check everything the method states; it is not verified.
+            for (JCDiagnostic refusal : refusals.values()) log.report(refusal);
+            return factory.makeProverResult(methodDecl,proverToUse,IProverResult.ERROR,null).setOtherInfo(refusals.values().iterator().next());
         }
         String translationFailure = jmlesc.assertionAdder.translationFailures.get(methodDecl);
         if (newblock == null && translationFailure != null) {

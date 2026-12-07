@@ -18,6 +18,7 @@ public class escfm3053 extends EscBase {
 
     @Test(timeout = 120000)
     public void test3053NoInternalError() {
+        expectedExit = 1;
         addOptions("--no-smt-strings");
         helpEsc2("Main", """
                 public class Main {
@@ -43,12 +44,13 @@ public class escfm3053 extends EscBase {
                 """
                 ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Main.m(Inv))",33
                 ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Main.m(Inv))",32
-                ,"/Main.java:5: verify: The prover cannot establish an assertion (Postcondition) in method m",9
-                ,"/Main.java:3: verify: Associated declaration",9
+                ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
                 ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Inv.Inv())",33
                 ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Inv.Inv())",32
                 ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Inv.get())",33
                 ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Inv.get())",32
+                ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
+                ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
                 );
     }
 
