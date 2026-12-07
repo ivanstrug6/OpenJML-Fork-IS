@@ -25768,7 +25768,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		for (var prev : h.previousHeaps) addNoChangeAxiom(pos, msym, h, prev);
 		for (var next : methodEnv.allHeaps.values()) {
 			for (var p : next.previousHeaps) {
-				if (p.heapID == h.heapID) addNoChangeAxiom(pos, msym, next, h);
+				// the link carries the join guard; the real heap's condition is not set
+				if (p.heapID == h.heapID) addNoChangeAxiom(pos, msym, next, p);
 			}
 		}
 	}
@@ -25792,7 +25793,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		MethodSymbol fNew = getNewMethodSymbol(msym, newHeap.heapID);
 		MethodSymbol fOld = getNewMethodSymbol(msym, oldHeap.heapID);
 		if (fNew == null || fOld == null) return;
-		if (!noChangeAxiomsAdded.add(java.util.List.of(msym, newHeap.heapID, oldHeap.heapID))) return;
+		java.util.List<Object> key = java.util.List.of(msym, newHeap.heapID, oldHeap.heapID);
+		if (noChangeAxiomsAdded.contains(key)) return;
 		int p = pos.getPreferredPosition();
 		Symbol ownerSym = inClassDecl() ? classDecl.sym : methodDecl.sym;
 		ListBuffer<JCVariableDecl> decls = new ListBuffer<>();
@@ -25850,11 +25852,13 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		if (!heapOnEveryPathTo(newHeap, currentHeap, new HashMap<>())) {
 			JCBlock own = newHeap.methodAxiomsBlock;
 			if (own != null) {
+				noChangeAxiomsAdded.add(key);
 				own.stats = own.stats.append(note).append(axiom);
 				if (fromOld != null) own.stats = own.stats.append(fromOld);
 			}
 			return;
 		}
+		noChangeAxiomsAdded.add(key);
 		addStat(note);
 		addStat(axiom);
 		if (fromOld != null) addStat(fromOld);
