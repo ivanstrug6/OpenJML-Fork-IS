@@ -931,7 +931,43 @@ public class escTiming extends EscBase {
 //                ,"/tt/TestJava.java:677: warning: Switch case apparently never taken in method m5b(int)",7
 //                ,"/tt/TestJava.java:678: warning: Switch case apparently never taken in method m5b(int)",7
 //                ,"/tt/TestJava.java:681: warning: Switch case apparently never taken in method m5b(int)",7
-//                                                                                                                    
+//
                 );
+    }
+
+    // A proof that reaches the time limit is reported as a time-limit abort (a timeout), never as
+    // a missing model.
+    @Test
+    public void testTimeoutCanceledIsTimeout() {
+        // Java arithmetic keeps the range-check diagnostics (which depend on timing) out of the output.
+        addOptions("--timeout=1", "--code-math=java", "--spec-math=java");
+        helpEsc("tt.Hard",
+                """
+                package tt;
+                public class Hard {
+                  //@ requires 1 < x && x < 100000 && 1 < y && y < 100000 && 1 < z && z < 100000;
+                  //@ ensures \\result != 0;
+                  public long g(long x, long y, long z) { return x*x*x*y*y*z - 3*x*y*z*z + 7; }
+                }
+                """
+                ,"/tt/Hard.java:5: verify: Validity is unknown - time or memory limit reached: : Aborted proof: timeout",15
+                );
+    }
+
+    // Bound guards against a fixed per-command solver wait (~1 ms each): measured ~54 s unfixed, ~17 s fixed (2026-10-04, VM 202); the bound is their geometric mean.
+    @Test
+    public void testPerCommandSolverOverhead() {
+        final int N = 10000;
+        final long BOUND_MS = 30000L;
+        addOptions("--esc-threads=1");
+        StringBuilder sb = new StringBuilder();
+        sb.append("package tt;\npublic class Many {\n  //@ requires 0 <= x && x < 1000;\n  public void m(int x) {\n");
+        for (int k = 0; k < N; k++) sb.append("    //@ assert x + ").append(k).append(" >= ").append(k).append(";\n");
+        sb.append("  }\n}\n");
+        long t0 = System.nanoTime();
+        helpEsc("tt.Many", sb.toString());
+        long ms = (System.nanoTime() - t0) / 1000000L;
+        System.out.println("PER-COMMAND-OVERHEAD helpEsc wall ms = " + ms);
+        Assert.assertTrue("trivial " + N + "-assert proof took " + ms + " ms, bound " + BOUND_MS + " ms", ms < BOUND_MS);
     }
 }

@@ -2205,4 +2205,109 @@ public class typechecking extends TCBase {
                 ,"/Test.java:5: error: The ESC/Java2 nowarn pragma is not supported", 50
         );
     }
+
+    /** FinModel patch C1 (ISSUE-442/1488/1593): a conditional in method/constructor-argument
+     *  position is a poly expression whose branches are attributed speculatively (possibly with
+     *  DEFERRED types). JmlAttr.visitConditional used to re-run condType on it unconditionally,
+     *  aborting with 'AssertionError: isSameType DEFERRED' / 'isSubtype DEFERRED'.
+     *  Must type-check with no errors, exactly as stock javac does. */
+    @Test public void testPolyConditionalArgs() {
+        helpTCText("A.java",
+            """
+            import java.util.*;
+            import java.util.function.*;
+            public class A {
+              final List<String> l;
+              A(String t, List<String> l, Object o) { this.l = l; }
+              static int f(List<String> l) { return 0; }
+              static int fm(Map<String,Integer> m) { return 0; }
+              static int fc(Collection<String> m) { return 0; }
+              static int ap(Function<String,Integer> f) { return 0; }
+              static Object inert(Object o) { return o; }
+              static <T> T orElse(T a, T b) { return a != null ? a : b; }
+              public int g1(List<String> c) { return f(c == null ? List.of() : c); }
+              public A g2(List<String> c) { return new A("x", c == null ? List.of() : c, null); }
+              public int g3(Map<String,Integer> m, Collection<String> d) { return fm(m == null ? Map.of() : m) + fc(d == null ? Set.of() : d); }
+              public int g4(List<String> a, List<String> b, int k) { return f(k == 0 ? a : k == 1 ? b : List.of()); }
+              public int g5(int k) { return Math.max(k > 0 ? k : k < -5 ? 0 : -k, 1); }
+              public void g6(List<Object> ch, Object cv, Object c) { ch.add(cv != null ? cv : inert(c)); }
+              public int g7(boolean b, boolean c) { return ap(b ? s -> s.length() : String::hashCode) + ap(b ? s -> 1 : c ? s -> 2 : String::length); }
+              public int g8(int k, List<String> c) { return f(k > 0 ? c : switch (k) { case 0 -> List.of(); default -> Collections.emptyList(); }); }
+              public int g9(List<String> c) { return f(c != null ? c : Collections.emptyList()); }
+              public String g10(String s) { String r = orElse(s == null ? "" : s, "q"); return r; }
+              public List<List<String>> g11(List<String> a, boolean b) { return Arrays.asList(b ? a : List.of(), a); }
+              public Optional<String> g12(Optional<String> o, boolean b) { return o.map(b ? String::trim : s -> s); }
+            }
+            """
+        );
+    }
+
+    /** FinModel patch C1: a conditional whose branches do not fit the argument's target type must
+     *  still be reported (the fix must not suppress genuine type errors). */
+    @Test public void testPolyConditionalArgsError() {
+        helpTCText("A.java",
+            """
+            import java.util.*;
+            public class A {
+              static int f(List<String> l) { return 0; }
+              public int g(List<String> c) { return f(c == null ? List.of() : 5); }
+            }
+            """
+            ,"/A.java:4: error: incompatible types: bad type in conditional expression\n    int cannot be converted to java.util.List<java.lang.String>",67
+        );
+    }
+
+    /** FinModel patch C1b (ISSUE-1261/1621/920): plain-Java generic inference must match stock javac.
+     *  Before the patch (a) JmlTypes.isAssignable's isSameType shortcut recorded EQUALITY bounds on
+     *  inference variables (T inferred as Object for 'one(x).foo()', 'var r = one(s)'; 'incompatible
+     *  equality constraints'), and (b) JmlArgumentAttr treated a diamond 'new C<>()' argument as a
+     *  standalone expression ('ArrayList<E> cannot be converted to List<String>', 'incompatible bounds').
+     *  All of these must type-check with no errors, as with javac. */
+    @Test public void testGenericInferenceMatchesJavac() {
+        helpTCText("A.java",
+            """
+            import java.util.*;
+            import java.util.function.*;
+            import java.util.stream.*;
+            public class A {
+              record Wc(List<String> cells, List<Integer> regions) {}
+              static <C extends Collection<?>> C requireNonEmpty(C c) { return c; }
+              static <T> T one(T d) { return d; }
+              final Map<String, List<String>> m = new HashMap<>();
+              final List<String> refs = new ArrayList<>();
+              int foo() { return 1; }
+              public List<String> a(Collection<String> x) { return Collections.unmodifiableList(new ArrayList<>(x)); }
+              public Set<String> b(Collection<String> x) { return Collections.unmodifiableSet(new LinkedHashSet<>(x)); }
+              public Map<String, Set<String>> c(Map<String, Set<String>> x) { return Collections.unmodifiableMap(new HashMap<>(x)); }
+              public void d(String k) { m.put(k, new ArrayList<>()); m.putIfAbsent(k, new ArrayList<>(refs)); }
+              public void e(String k) { m.computeIfAbsent(k, z -> new ArrayList<>()).add(k); }
+              public Wc f() { return new Wc(new ArrayList<>(), new ArrayList<>()); }
+              public Set<String> g(List<String> l) { return l.stream().collect(Collectors.toCollection(LinkedHashSet::new)); }
+              public List<List<Integer>> h() { return Arrays.asList(Arrays.asList(1, 2), new ArrayList<>()); }
+              public int i(List<String> l) { return requireNonEmpty(l).size() + one(this).foo(); }
+              public void j(List<String> l) { Collections.sort(l); l.sort(Comparator.naturalOrder()); }
+              public Map<String, List<String>> k(Map<String, List<String>> x) { return new HashMap<>(new TreeMap<>(x)); }
+              public Comparator<String> l(boolean b) { return one(new Comparator<>() { public int compare(String p, String q) { return 0; } }); }
+              public Optional<List<String>> n(boolean b) { return Optional.of(b ? new ArrayList<>() : List.of("a")); }
+              public int o(String s) { var r = one(s); return r.length() + Objects.requireNonNull(s).length(); }
+            }
+            """
+        );
+    }
+
+    /** FinModel patch C1b: genuine inference failures must still be reported, as javac reports them. */
+    @Test public void testGenericInferenceErrorsStillReported() {
+        helpTCText("A.java",
+            """
+            import java.util.*;
+            public class A {
+              static <T> T one(T d) { return d; }
+              static int f(List<String> l) { return 0; }
+              public void m() { List<Integer> li = one(new ArrayList<String>()); int k = f(new ArrayList<>(Set.of(1))); }
+            }
+            """
+            ,"/A.java:5: error: incompatible types: inference variable T has incompatible bounds\n    upper bounds: java.util.List<@org.jmlspecs.annotation.NonNull java.lang.Integer>,java.lang.Object\n    lower bounds: java.util.ArrayList<java.lang.String>",43
+            ,"/A.java:5: error: incompatible types: cannot infer type arguments for java.util.ArrayList<>\n    reason: inference variable E has incompatible bounds\n      equality constraints: java.lang.String\n      lower bounds: E,java.lang.Integer",93
+        );
+    }
 }

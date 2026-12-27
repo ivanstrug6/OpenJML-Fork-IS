@@ -502,4 +502,263 @@ public class escstrings extends EscBase {
 
     // FIXME - also test interning
 
+    /** Patch I-A (ISSUE-1415) POSITIVE: with String.length() bounded above,
+     *  index-plus-small-constant arithmetic over a String index is provably
+     *  non-overflowing.  Both shapes are the ones FinModel's
+     *  DialectNormalizationRegistry hits (:307 and :592/:851). */
+    @Test
+    public void testStringLengthUpperBound() {
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ requires 0 <= i && i <= s.length();
+                    //@ ensures \\result == (i + 6 > s.length());
+                    public static /*@ pure */ boolean m(/*@ non_null */ String s, int i) {
+                        return i + 6 > s.length();
+                    }
+                    //@ requires 0 <= start && start < s.length();
+                    public static /*@ pure */ int openParen(/*@ non_null */ String s, int start) {
+                        return start + "OFFSET".length();
+                    }
+                }
+                """);
+    }
+
+    /** Patch I-A (ISSUE-1415) NEGATIVE CONTROL: the added bound must not become a
+     *  rubber stamp.  An absurd ceiling, and a ceiling one unit tighter than the
+     *  declared one, must both still be rejected. */
+    @Test
+    public void testStringLengthUpperBoundIsNotVacuous() {
+        // z3 cannot build this test's >1000-character counterexample in the Strings theory (OpenJML #1049, z3 #10827); FinModel runs ESC with --no-smt-strings.
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static void m(/*@ non_null */ String s) {
+                        //@ assert s.length() <= 1000;
+                    }
+                    public static void mTight(/*@ non_null */ String s) {
+                        //@ assert s.length() <= Integer.MAX_VALUE - 9;
+                    }
+                }
+                """
+                ,"/tt/A.java:4: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/A.java:7: verify: The prover cannot establish an assertion (Assert) in method mTight",13
+                );
+    }
+
+    /** Patch I-B (ISSUE-1416) POSITIVE: a loop-carried StringBuilder accumulator
+     *  reset with setLength(0) is admissible under a named object-level loop frame.
+     *  Fails with `Assignable: ... \\everything` without the patch. */
+    @Test
+    public void testStringBuilderSetLengthLoopFrame() {
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static /*@ non_null */ String m() {
+                        StringBuilder cur = new StringBuilder();
+                        //@ loop_writes cur.objectState;
+                        //@ loop_invariant 0 <= i;
+                        for (int i = 0; i < 3; i++) {
+                            cur.append('x');
+                            cur.setLength(0);
+                        }
+                        return cur.toString();
+                    }
+                }
+                """);
+    }
+
+    /** Patch I-B (ISSUE-1416) NEGATIVE CONTROL: the new frame must be genuinely
+     *  scoped, not merely non-empty.  setLength must NOT havoc an unrelated object.
+     *  This method fails without the patch (setLength defaults to \\everything),
+     *  which is precisely what makes it a control rather than a tautology. */
+    @Test
+    public void testStringBuilderSetLengthFrameIsScoped() {
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static class Box { public int v; }
+                    public static void m(/*@ non_null */ StringBuilder a,
+                                         /*@ non_null */ Box b) {
+                        b.v = 5;
+                        a.setLength(0);
+                        //@ assert b.v == 5;
+                    }
+                }
+                """);
+    }
+
+
+    /** FinModel patch O (ISSUE-1467): a null String operand of + contributes "null" (4 chars). */
+    @Test
+    public void testStringConcatNullIsNullString() {
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ requires a == null && b != null && b.length() == 2;
+                    //@ ensures \\result.length() == 6;
+                    public static String c1(/*@ nullable */ String a, /*@ nullable */ String b) { return a + b; }
+                    //@ requires a == null;
+                    //@ ensures \\result.length() == 5;
+                    public static String c2(/*@ nullable */ String a) { return a + "xy"; } // wrong: 6
+                }
+                """
+                ,"/tt/A.java:8: verify: The prover cannot establish an assertion (Postcondition: /tt/A.java:7:) in method c2",57
+                ,"/tt/A.java:7: verify: Associated declaration: /tt/A.java:8:",9
+                );
+    }
+
+    /** Patch W (FinModel ISSUE-3082) POSITIVE: under the array string encoding,
+     *  String.indexOf(int), indexOf(String) and isBlank() carry their JDK-documented meaning. */
+    @Test
+    public void testStringIndexOfAndIsBlankSpecs() {
+        // FinModel runs ESC with --no-smt-strings.
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static void idx_range(/*@ non_null */ String s, char c) {
+                        int i = s.indexOf(c);
+                        //@ assert -1 <= i && i < s.length();
+                    }
+                    //@ requires s.indexOf(c) >= 0;
+                    public static void idx_charAt(/*@ non_null */ String s, char c) {
+                        //@ assert s.charAt(s.indexOf(c)) == c;
+                    }
+                    //@ requires s.indexOf("ab") >= 0;
+                    public static void idx_str_len(/*@ non_null */ String s) {
+                        //@ assert s.length() >= 2;
+                    }
+                    //@ requires !s.isBlank();
+                    public static void blank_len(/*@ non_null */ String s) {
+                        //@ assert s.length() > 0;
+                    }
+                }
+                """);
+    }
+
+    /** Patch W (FinModel ISSUE-3082) NEGATIVE CONTROLS: the indexOf/isBlank specs must not be
+     *  a rubber stamp; unconstrained or wrong-character assertions must still be reported. */
+    @Test
+    public void testStringIndexOfAndIsBlankSpecsAreNotVacuous() {
+        // FinModel runs ESC with --no-smt-strings.
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static void ctl_idx_unconstrained(/*@ non_null */ String s) {
+                        //@ assert s.indexOf('x') >= 0;
+                    }
+                    public static void ctl_blank_unconstrained(/*@ non_null */ String s) {
+                        //@ assert !s.isBlank();
+                    }
+                    //@ requires s.indexOf('a') >= 0;
+                    public static void ctl_idx_wrongChar(/*@ non_null */ String s) {
+                        //@ assert s.charAt(s.indexOf('a')) == 'b';
+                    }
+                }
+                """
+                ,"/tt/A.java:4: verify: The prover cannot establish an assertion (Assert) in method ctl_idx_unconstrained",13
+                ,"/tt/A.java:7: verify: The prover cannot establish an assertion (Assert) in method ctl_blank_unconstrained",13
+                ,"/tt/A.java:11: verify: The prover cannot establish an assertion (Assert) in method ctl_idx_wrongChar",13
+                );
+    }
+
+    /** POSITIVE: int-to-String concatenation has no exceptional case (JLS 15.18.1). */
+    @Test
+    public void testIntConcatInNarrowedSignalsOnly() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ signals_only IllegalStateException;
+                    public static void m(int i) {
+                        throw new IllegalStateException("line " + i);
+                    }
+                }
+                """
+                );
+    }
+
+    /** POSITIVE: String.valueOf(int) returns normally. */
+    @Test
+    public void testValueOfIntInNarrowedSignalsOnly() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ signals_only IllegalStateException;
+                    public static void m(int i) {
+                        throw new IllegalStateException("line " + String.valueOf(i));
+                    }
+                }
+                """
+                );
+    }
+
+    /** POSITIVE: Integer.toString(int) returns normally. */
+    @Test
+    public void testIntegerToStringInNarrowedSignalsOnly() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ signals_only IllegalStateException;
+                    public static void m(int i) {
+                        throw new IllegalStateException("line " + Integer.toString(i));
+                    }
+                }
+                """
+                );
+    }
+
+    /** POSITIVE: the result of int concatenation is non-null. */
+    @Test
+    public void testIntConcatResultNonNull() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static void m(int i) {
+                        String s = "a" + i;
+                        //@ assert s != null;
+                    }
+                }
+                """
+                );
+    }
+
+    /** CONTROL: the int concatenation spec must not become a rubber stamp; assert false is refuted. */
+    @Test
+    public void testIntConcatAssertFalseControl() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    public static void m(int i) {
+                        String s = "a" + i;
+                        //@ assert false;
+                    }
+                }
+                """
+                ,"/tt/A.java:5: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** String.valueOf(long) is specified, so the concatenation proves. */
+    @Test
+    public void testLongConcatProves() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+                public class A {
+                    //@ signals_only IllegalStateException;
+                    public static void m(long l) {
+                        throw new IllegalStateException("line " + l);
+                    }
+                }
+                """
+                );
+    }
 }
