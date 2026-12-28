@@ -11373,8 +11373,14 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				// newTypeVarMapping = typevarMapping = typemapping(receiverType, fa.sym, null,
 				// meth.type.asMethodType());
 
-				if (convertedReceiver instanceof JCTree.JCLambda
-						|| convertedReceiver instanceof JCTree.JCMemberReference) {
+				// A lambda or method reference implements only the abstract method of its functional
+				// interface, so only a call of that method runs the lambda body or the referenced method.
+				// Any other method (a default method, or one inherited from Object) is a call on the
+				// functional object itself and is translated like any other instance call below.
+				// A default method can carry ABSTRACT as well, so DEFAULT is tested too (as in getFunctional).
+				if ((convertedReceiver instanceof JCTree.JCLambda
+						|| convertedReceiver instanceof JCTree.JCMemberReference)
+						&& (calleeMethodSym.flags() & (Flags.ABSTRACT | Flags.DEFAULT)) == Flags.ABSTRACT) {
 					applyLambda(that, convertedReceiver, untrArgs, trArgs, resultType);
 					return;
 				}
