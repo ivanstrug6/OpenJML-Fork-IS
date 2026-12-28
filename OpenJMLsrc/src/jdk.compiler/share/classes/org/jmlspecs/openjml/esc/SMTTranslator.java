@@ -4044,15 +4044,50 @@ public class SMTTranslator extends JmlTreeScanner {
         String s = tree.toString();
         return makeBarEnclosedString(s);
     }
+    /** Every SMT symbol OpenJML generates is made here, from a Java-level name or a printed tree.
+     *  The solver echoes symbols back in get-value replies, and the SMT reply reader decides that a
+     *  reply is complete by counting parentheses and skipping "..." strings, without skipping |...|
+     *  symbols; a '(' , ')' or '"' inside a symbol therefore makes it wait forever for the rest of
+     *  the reply. '|' and '\' may not appear inside a quoted symbol at all. Each of these five
+     *  characters is replaced by its own escape, so distinct names stay distinct. A name longer
+     *  than 40 characters is cut and suffixed with the hash of the whole unescaped name.
+     *  Already-quoted symbols keep their bars and get the same escaping inside them. */
     protected static String makeBarEnclosedString(String s) {
         if (s.startsWith("arrays")) return s;
-        if (s.charAt(0) == '|') return s;
-        s = s.replace('|','#').replace('\n', ' ').replace("\r","").replace("\\","#");
+        if (s.length() >= 2 && s.charAt(0) == '|' && s.charAt(s.length()-1) == '|') {
+            return "|" + escapeSymbolChars(s.substring(1, s.length()-1)) + "|";
+        }
+        int hash = s.hashCode();
+        s = escapeSymbolChars(s.replace('\n', ' ').replace("\r",""));
         if (s.length() > 40) {
-            s = s.substring(0, 40) + s.hashCode();
+            s = s.substring(0, 40) + hash;
         }
         s = "|" + s + "|";
         return s;
+    }
+
+    /** Replaces each character the SMT reply reader or the SMT-LIB quoted-symbol syntax cannot
+     *  carry by a distinct escape; text without those characters is returned unchanged. */
+    protected static String escapeSymbolChars(String s) {
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            String esc = switch (c) {
+                case '(' -> "_lp_";
+                case ')' -> "_rp_";
+                case '"' -> "_dq_";
+                case '\\' -> "_bs_";
+                case '|' -> "_vb_";
+                default -> null;
+            };
+            if (esc == null) {
+                if (sb != null) sb.append(c);
+            } else {
+                if (sb == null) sb = new StringBuilder(s.length() + 8).append(s, 0, i);
+                sb.append(esc);
+            }
+        }
+        return sb == null ? s : sb.toString();
     }
     
     protected String makePQBarEnclosedString(JCIdent id) {
