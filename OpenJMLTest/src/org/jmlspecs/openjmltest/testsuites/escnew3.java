@@ -2533,6 +2533,7 @@ public class escnew3 extends EscBase {
                 ,"/AB2.java:7: warning: A non-spec_pure method is being called where it is not permitted: AB2.names()",37
                 ,"/AB2.java:3: warning: Recursive attempt to assert or assume invariants - use pure helper methods: AB2",53
                 ,"/AB2.java:3: warning: Recursive attempt to assert or assume invariants - use pure helper methods: AB2",75
+                ,"/AB2.java:7: warning: Recursive attempt to assert or assume invariants - use pure helper methods: AB2",37
                 );
     }
 
