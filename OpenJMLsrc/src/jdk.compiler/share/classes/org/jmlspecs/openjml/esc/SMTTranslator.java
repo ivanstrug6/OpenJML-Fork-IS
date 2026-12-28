@@ -4215,7 +4215,8 @@ public class SMTTranslator extends JmlTreeScanner {
                     List<IExpr> triggers = convertExprList(that.triggers);
                     result = F.forall(params,value,triggers);
                 } else {
-                    result = F.forall(params,value);
+                    result = shiftedArithIndexForall(params, value);
+                    if (result == null) result = F.forall(params,value);
                 }
                 break;
             case QuantifiedExpressions.qexistsID:
@@ -4258,6 +4259,157 @@ public class SMTTranslator extends JmlTreeScanner {
             inQuant = prev;
             inUntriggeredQuant = prevUntriggered;
         }
+    }
+
+    /** SMT-LIB core and integer-arithmetic operators; z3 infers no trigger through an application of these */
+    static final Set<String> interpretedOps = new HashSet<>(Arrays.asList(
+            "true", "false", "not", "and", "or", "=>", "xor", "=", "distinct", "ite",
+            "+", "-", "*", "/", "div", "mod", "abs", "to_real", "to_int", "is_int", "<", "<=", ">", ">="));
+
+    /**
+     * For an untriggered forall that z3 cannot trigger, the equivalent forall whose bound variable is shifted
+     * so that the variable itself is the index, with that application as its trigger; null where z3's own
+     * trigger inference applies or the shape is not the one handled here.
+     * z3 infers a trigger only from applications of non-interpreted functions whose arguments are bound
+     * variables, ground terms, or such applications. A bound variable that occurs only under arithmetic, as in
+     * list.get(\old(list.size()) + i), leaves the quantifier without a trigger, and with MBQI off it is then
+     * never instantiated, so a callee's postcondition of that shape is never used. An explicit trigger keeping
+     * the arithmetic, (get L (+ (size L) i)), does not help: z3 matches it against no ground get term.
+     * So, over the integers, forall i. P(i) is rewritten to the equivalent forall i. P(i - g), where the index
+     * g + i (or i + g, or i - g with i + g substituted) becomes i itself, with trigger f(.., i, ..).
+     * Applied only when (a) the inferable applications together do not mention every bound variable;
+     * (b) one application f mentions every bound variable, one argument is a binary + or - of an Int bound
+     * variable x and a ground term g, x occurs in no other argument of f, and every other argument is ground,
+     * a bound variable, or an inferable application; and (c) no other application of f in the body mentions a
+     * bound variable (such a pair can instantiate the quantifier from its own instances without end).
+     * Bodies with nested binders are left to z3.
+     */
+    private /*@ nullable */ IExpr shiftedArithIndexForall(List<IDeclaration> params, IExpr body) {
+        Set<String> vars = new HashSet<>();
+        for (IDeclaration d: params) vars.add(d.parameter().value());
+        List<IFcnExpr> apps = new ArrayList<>();
+        if (!collectApps(body, apps)) return null;
+        Set<String> covered = new HashSet<>();
+        for (IFcnExpr a: apps) if (isInferableTrigger(a, vars)) covered.addAll(boundIn(a, vars));
+        if (covered.containsAll(vars)) return null;
+        for (IFcnExpr a: apps) {
+            if (!(a.head() instanceof ISymbol h) || interpretedOps.contains(h.value())) continue;
+            if (!boundIn(a, vars).containsAll(vars)) continue;
+            IFcnExpr index = null;
+            ISymbol x = null;
+            boolean argsOk = true;
+            for (IExpr arg: a.args()) {
+                if (boundIn(arg, vars).isEmpty() || isBoundVar(arg, vars) || isInferableTrigger(arg, vars)) continue;
+                ISymbol v = shiftedVar(arg, params);
+                if (v == null || index != null) { argsOk = false; break; }
+                index = (IFcnExpr)arg;
+                x = v;
+            }
+            if (!argsOk || index == null) continue;
+            int xArgs = 0;
+            for (IExpr arg: a.args()) if (boundIn(arg, vars).contains(x.value())) xArgs++;
+            if (xArgs != 1) continue;
+            boolean loops = false;
+            for (IFcnExpr o: apps) {
+                if (o != a && o.head() instanceof ISymbol oh && oh.value().equals(h.value())
+                        && !boundIn(o, vars).isEmpty() && !sameTerm(o, a)) { loops = true; break; }
+            }
+            if (loops) continue;
+            // index is (+ g x), (+ x g) or (- x g); x is replaced by the term that makes index equal to x
+            IExpr g = isBoundVar(index.args().get(0), vars) ? index.args().get(1) : index.args().get(0);
+            String inverse = ((ISymbol)index.head()).value().equals("+") ? "-" : "+";
+            IExpr xValue = F.fcn(F.symbol(inverse), x, g);
+            IExpr shiftedBody = shiftIndex(body, index, x, xValue);
+            IExpr trigger = shiftIndex(a, index, x, xValue);
+            return F.forall(params, shiftedBody, Collections.singletonList(trigger));
+        }
+        return null;
+    }
+
+    /** The Int bound variable x when e is (+ g x), (+ x g) or (- x g) with g ground; otherwise null */
+    private /*@ nullable */ ISymbol shiftedVar(IExpr e, List<IDeclaration> params) {
+        if (!(e instanceof IFcnExpr f) || !(f.head() instanceof ISymbol h) || f.args().size() != 2) return null;
+        Set<String> intVars = new HashSet<>();
+        Set<String> vars = new HashSet<>();
+        for (IDeclaration d: params) {
+            vars.add(d.parameter().value());
+            if (d.sort() == intSort) intVars.add(d.parameter().value());
+        }
+        IExpr l = f.args().get(0), r = f.args().get(1);
+        if (h.value().equals("+") || h.value().equals("-")) {
+            if (r instanceof ISymbol s && intVars.contains(s.value()) && h.value().equals("+") && boundIn(l, vars).isEmpty()) return s;
+            if (l instanceof ISymbol s && intVars.contains(s.value()) && boundIn(r, vars).isEmpty()) return s;
+        }
+        return null;
+    }
+
+    /** e with every occurrence of index replaced by x and every other occurrence of x by xValue */
+    private IExpr shiftIndex(IExpr e, IExpr index, ISymbol x, IExpr xValue) {
+        if (sameTerm(e, index)) return x;
+        if (e instanceof ISymbol s) return s.value().equals(x.value()) ? xValue : e;
+        if (e instanceof IFcnExpr f) {
+            List<IExpr> args = new ArrayList<>();
+            for (IExpr arg: f.args()) args.add(shiftIndex(arg, index, x, xValue));
+            return F.fcn(f.head(), args);
+        }
+        if (e instanceof IAttributedExpr ae) return F.attributedExpr(shiftIndex(ae.expr(), index, x, xValue), ae.attributes());
+        return e;
+    }
+
+    /** Adds the applications in e to apps, innermost first; false if e contains a binder or an unknown form */
+    private static boolean collectApps(IExpr e, List<IFcnExpr> apps) {
+        if (e instanceof IFcnExpr f) {
+            for (IExpr arg: f.args()) if (!collectApps(arg, apps)) return false;
+            apps.add(f);
+            return true;
+        }
+        if (e instanceof IAttributedExpr ae) return collectApps(ae.expr(), apps);
+        return e instanceof ISymbol || e instanceof ILiteral;
+    }
+
+    /** The bound variables (by name) that occur in e; e contains no binders */
+    private static Set<String> boundIn(IExpr e, Set<String> vars) {
+        Set<String> found = new HashSet<>();
+        collectBound(e, vars, found);
+        return found;
+    }
+
+    private static void collectBound(IExpr e, Set<String> vars, Set<String> found) {
+        if (e instanceof ISymbol s) {
+            if (vars.contains(s.value())) found.add(s.value());
+        } else if (e instanceof IFcnExpr f) {
+            for (IExpr arg: f.args()) collectBound(arg, vars, found);
+        } else if (e instanceof IAttributedExpr ae) {
+            collectBound(ae.expr(), vars, found);
+        }
+    }
+
+    private static boolean isBoundVar(IExpr e, Set<String> vars) {
+        return e instanceof ISymbol s && vars.contains(s.value());
+    }
+
+    /** Whether z3 can infer e as a trigger: a non-interpreted application mentioning a bound variable whose
+     *  arguments are ground, bound variables, or themselves inferable */
+    private static boolean isInferableTrigger(IExpr e, Set<String> vars) {
+        if (!(e instanceof IFcnExpr f) || !(f.head() instanceof ISymbol h) || interpretedOps.contains(h.value())) return false;
+        if (boundIn(f, vars).isEmpty()) return false;
+        for (IExpr arg: f.args()) {
+            if (!(boundIn(arg, vars).isEmpty() || isBoundVar(arg, vars) || isInferableTrigger(arg, vars))) return false;
+        }
+        return true;
+    }
+
+    /** Syntactic equality of binder-free terms; unknown leaf forms compare unequal */
+    private static boolean sameTerm(IExpr x, IExpr y) {
+        if (x instanceof ISymbol a && y instanceof ISymbol b) return a.value().equals(b.value());
+        if (x instanceof INumeral a && y instanceof INumeral b) return a.value().equals(b.value());
+        if (x instanceof IFcnExpr a && y instanceof IFcnExpr b) {
+            if (!(a.head() instanceof ISymbol ah) || !(b.head() instanceof ISymbol bh) || !ah.value().equals(bh.value())) return false;
+            if (a.args().size() != b.args().size()) return false;
+            for (int i = 0; i < a.args().size(); i++) if (!sameTerm(a.args().get(i), b.args().get(i))) return false;
+            return true;
+        }
+        return false;
     }
 
     // FIXME - review and implement all these generic type visit functions,
