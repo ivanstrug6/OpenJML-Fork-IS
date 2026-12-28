@@ -3940,6 +3940,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 						addAssert(t, Label.INVARIANT, e);
 				} catch (NoModelMethod ex) {
 					// Just skip
+				} catch (JmlNotImplementedException ex) {
+					// An untranslatable clause may be left out of the assumptions, which only weakens
+					// what a proof may use; an assertion that cannot be checked must not be dropped.
+					if (!assume) throw ex;
+					notImplemented(t.clauseType.keyword() + " clause containing ", ex, t.source());
 				} finally {
 					log.useSource(prev);
 				}
@@ -5064,6 +5069,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				JCExpression e;
 				try {
 					e = convertJML(((JmlTypeClauseExpr) t).expression);
+				} catch (JmlNotImplementedException ex) {
+					// A clause that cannot be translated is reported and not assumed, as for
+					// instance invariants; leaving out an assumption only weakens what a proof may use.
+					notImplemented(t.clauseType.keyword() + " clause containing ", ex, t.source());
+					continue;
 				} finally {
 					restoreSource(prevSource);
 				}
@@ -19624,8 +19634,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		eresult = treeutils.trueLit;
 		try {
 			JCExpression lhs = convertExpr(that.lhs);
-			if (that.op != subtypeofKind && that.op != jsubtypeofKind && that.op != subtypeofeqKind
-					&& that.op != jsubtypeofeqKind) {
+			// Only the logical connectives have boolean operands (JmlAttr attributes them so);
+			// the subtype, lock-ordering and well-founded operators take types or Objects,
+			// which have no boolean unboxing.
+			if (that.op == impliesKind || that.op == reverseimpliesKind || that.op == equivalenceKind
+					|| that.op == inequivalenceKind) {
 				lhs = addImplicitConversion(that.lhs, syms.booleanType, lhs);
 			}
 			JCExpression rhs, t;
