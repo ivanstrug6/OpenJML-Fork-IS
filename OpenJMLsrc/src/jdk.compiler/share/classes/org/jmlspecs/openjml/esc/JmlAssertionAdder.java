@@ -16816,6 +16816,15 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				|| optag == JCTree.Tag.DIV || optag == JCTree.Tag.MOD;
 		boolean bit = optag == JCTree.Tag.BITAND || optag == JCTree.Tag.BITOR || optag == JCTree.Tag.BITXOR;
 		if (bit && esc && types.isSameType(that.type, BIGINT)) {
+		    if (splitExpressions) {
+		        // Bit operations on unbounded integers are not modelled: each occurrence is an unknown \bigint;
+		        // the operands are still evaluated.
+		        convertExpr(that.getLeftOperand());
+		        convertExpr(that.getRightOperand());
+		        result = eresult = newTemp(that, BIGINT);
+		        return;
+		    }
+		    // Inside a quantifier there is no statement list to declare the unknown value in.
 		    throw new JmlNotImplementedException(that, "bit operations on \\bigint values");
 		}
 
@@ -19914,7 +19923,14 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					eresult = treeutils.trueLit;
 					break;
 				}
-				// true would let an asserted ordering pass unchecked
+				if (splitExpressions) {
+					// The ordering is not modelled: each occurrence is an unknown boolean, so no claim about it
+					// proves and no assumption of it constrains anything else.
+					convertExpr(that.rhs);
+					eresult = newTemp(that, syms.booleanType);
+					break;
+				}
+				// Inside a quantifier there is no statement list to declare the unknown value in.
 				notImplemented(that, "well-founded ordering operations");
 				throw new JmlNotImplementedException(that, "well-founded ordering operations");
 
@@ -22665,11 +22681,21 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				break;
 			}
 
-			case bsmaxID:
-			case reachID:
 			case spaceID:
 			case workingspaceID:
 			case durationID:
+				if (esc && splitExpressions) {
+					// Resource use is not modelled: each occurrence is an unknown long. The object whose space
+					// is measured is still evaluated; the expression whose time or space is measured is not.
+					if (that.kind.keyword().equals(spaceID)) convertExpr(that.args.head);
+					result = eresult = newTemp(that, that.type != null ? that.type : syms.longType);
+					break;
+				}
+				// Inside a quantifier there is no statement list to declare the unknown value in.
+				throw new JmlNotImplementedException(that, that.kind.keyword());
+
+			case bsmaxID:
+			case reachID:
 			case isInitializedID:
 //			case bsnowarnID:
 //			case nowarnopID:
