@@ -3986,8 +3986,9 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				} catch (NoModelMethod ex) {
 					// Just skip
 				} catch (JmlNotImplementedException ex) {
-					// An untranslatable clause may be left out of the assumptions, which only weakens
-					// what a proof may use; an assertion that cannot be checked must not be dropped.
+					// An assertion that cannot be translated is not dropped here: it goes to the caller.
+					// An assumption that cannot be translated is reported: while ESC translates a method
+					// body, that method is refused; elsewhere the clause is left out with a note.
 					if (!assume) throw ex;
 					notImplemented(t.clauseType.keyword() + " clause containing ", ex, t.source());
 				} finally {
@@ -5157,8 +5158,9 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				try {
 					e = convertJML(((JmlTypeClauseExpr) t).expression);
 				} catch (JmlNotImplementedException ex) {
-					// A clause that cannot be translated is reported and not assumed, as for
-					// instance invariants; leaving out an assumption only weakens what a proof may use.
+					// A clause that cannot be translated is reported and not assumed, as for instance
+					// invariants: while ESC translates a method body, that method is refused; elsewhere
+					// the clause is left out with a note.
 					notImplemented(t.clauseType.keyword() + " clause containing ", ex, t.source());
 					continue;
 				} finally {
@@ -7994,7 +7996,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	            newSwitch.patternSwitch = that.patternSwitch;
 	            newSwitch.wasEnumSelector = that.wasEnumSelector;
 	            addStat(newSwitch);
-	            if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
+	            joinHeaps(that, joinPredecessors, "Switch heap join");
 	            result = eresult = currentEnv.yieldIdent;
 	        }
 	    } finally {
@@ -8272,8 +8274,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	    }
 	}
 
-    /** Translates a switch statement or expression. When control can continue after it and its cases end in
-     * different heaps, those heaps are added to joinPredecessors; the caller joins them (joinHeaps) after it
+    /** Translates a switch statement or expression. When control can continue after it, the heaps its cases end in
+     * are added to joinPredecessors; the caller joins them (joinHeaps) after it
      * has added the returned switch, so that the join follows every case.
      */
     public JCSwitch switchHelper(DiagnosticPosition pos, boolean isExhaustive, boolean isPatternSwitch, JCExpression switchExpr, List<JCCase> cases,
@@ -8457,13 +8459,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	        }
 	        continuation = combined;
 	        newswitch.cases = newcases.toList();
-	        if (continuation == Continuation.CONTINUE) {
-	            var hc = collectedStates.get(0).heapID;
-	            // Skip if no branch had a change in heap state
-	            if (collectedStates.stream().anyMatch(h->h.heapID!=hc)) {
-	                joinPredecessors.addAll(collectedStates);
-	            }
-	        }
+	        if (continuation == Continuation.CONTINUE) joinPredecessors.addAll(collectedStates);
 	    } finally {
 	        treeMap.remove(pos);
 	    }
@@ -8484,7 +8480,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		    ((JmlSwitchStatement) newSwitch).split = ((JmlSwitchStatement) that).split;
 		    // record the translation from old to new AST  // FIXME - this used to be before trabnslating the body. Does it matter?
 		    result = addStat(newSwitch.setType(that.type)); // But actually, statements do not have a type
-		    if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
+		    joinHeaps(that, joinPredecessors, "Switch heap join");
 		} else {
 	        JCExpression selector = switchCheck(that.selector, that.patternSwitch, that.cases);
 	        JCSwitch newswitch = M.at(that).Switch(selector, null); // cases filled in later, but we need the new tree reference now
@@ -8514,7 +8510,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	            newSwitch.wasEnumSelector = that.wasEnumSelector;
 		        ((JmlSwitchStatement) newSwitch).split = ((JmlSwitchStatement) that).split;
 		        result = addStat(newSwitch.setType(that.type));
-		        if (!joinPredecessors.isEmpty()) joinHeaps(that, joinPredecessors, "Switch heap join");
+		        joinHeaps(that, joinPredecessors, "Switch heap join");
 		        return;
 		    }
 		    // caseToDo == null when the original switch has no default case -- skip if no case condition matches
@@ -9129,9 +9125,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
             continuation = thenContinuation.combine(elseContinuation);
             var elseBranchHeap = saveState();
             currentEnv = currentEnv.popEnv();
-            if (thenBranchHeap.heapID != elseBranchHeap.heapID) {
-                joinHeaps(that, java.util.List.of(thenBranchHeap, elseBranchHeap), "If heap change");
-            }
+            joinHeaps(that, java.util.List.of(thenBranchHeap, elseBranchHeap), "If heap change");
             result = r;
         } else {
             // Here we do just either the then or the else branch, for a split analysis
@@ -11075,8 +11069,6 @@ public class JmlAssertionAdder extends JmlTreeScanner {
     protected void joinExitHeaps(DiagnosticPosition pos, ListBuffer<JCStatement> finalizeStats) {
         java.util.List<HeapInfo> exits = new java.util.ArrayList<>(methodExitHeaps);
         exits.add(currentHeap);
-        int hc = currentHeap.heapID;
-        if (exits.stream().allMatch(h -> h.heapID == hc)) return;
         ListBuffer<JCStatement> savedStatements = currentStatements;
         currentStatements = finalizeStats;
         try {
@@ -11093,9 +11085,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
      * relating the new heap to a predecessor holds only on the paths that come from that predecessor. The
      * conditions are read before this join assigns the counter again. Each link is a HeapInfo of its own, so
      * a heap that precedes several joins holds no condition itself and one join's condition never replaces
-     * another's.
+     * another's. When there are no predecessors or they all have one heap id, no paths from different heaps
+     * meet, and nothing is added.
      */
     protected void joinHeaps(DiagnosticPosition pos, java.util.Collection<HeapInfo> predecessors, String what) {
+        if (predecessors.stream().map(h -> h.heapID).distinct().count() <= 1) return;
         int p = pos.getPreferredPosition();
         Map<Integer, HeapInfo> links = new java.util.LinkedHashMap<>();
         for (HeapInfo h : predecessors) {
@@ -26779,12 +26773,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		Symbol ownerSym = inClassDecl() ? classDecl.sym : methodDecl.sym;
 		ListBuffer<JCVariableDecl> decls = new ListBuffer<>();
 		ListBuffer<JCExpression> args = new ListBuffer<>();
-		int i = 0;
-		for (Type t : fNew.type.getParameterTypes()) {
-			JCVariableDecl d = treeutils.makeVarDef(t, names.fromString("QQNC" + (i++)), ownerSym, p);
-			decls.add(d);
-			args.add(treeutils.makeIdent(p, d.sym));
-		}
+		addNoChangeBinders(fNew, ownerSym, p, decls, args);
 		if (decls.isEmpty()) return;
 
 		JCExpression guard;
@@ -26796,7 +26785,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			if (oldHeap.condition == null) return;
 			guard = oldHeap.condition;
 		} else if (havocs instanceof java.util.List<?> writes) {
-			guard = allocationOnlyGuard(pos, newHeap, writes, fNew, args.toList());
+			guard = allocationOnlyGuard(pos, newHeap, writes, args.toList());
 			if (guard == null) return;
 		} else if (havocs instanceof JCNewClass nc) {
 			guard = pureConstructorGuard(pos, newHeap, nc, args.toList());
@@ -26818,12 +26807,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		if (havocs == null) {
 			ListBuffer<JCVariableDecl> declsOld = new ListBuffer<>();
 			ListBuffer<JCExpression> argsOld = new ListBuffer<>();
-			int k = 0;
-			for (Type t : fNew.type.getParameterTypes()) {
-				JCVariableDecl d = treeutils.makeVarDef(t, names.fromString("QQNC" + (k++)), ownerSym, p);
-				declsOld.add(d);
-				argsOld.add(treeutils.makeIdent(p, d.sym));
-			}
+			addNoChangeBinders(fNew, ownerSym, p, declsOld, argsOld);
 			fromOld = noChangeAssume(pos, fNew, fOld, declsOld.toList(), argsOld.toList(), copy(guard), true);
 		}
 		// The guard reads values computed where newHeap begins: the join's branch conditions, or the state
@@ -26845,6 +26829,18 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		addStat(note);
 		addStat(axiom);
 		if (fromOld != null) addStat(fromOld);
+	}
+
+	/** Adds to decls one new bound variable per parameter of f, named QQNC0, QQNC1, ... in parameter order,
+	 *  and adds its identifier to args. */
+	private void addNoChangeBinders(MethodSymbol f, Symbol ownerSym, int p,
+			ListBuffer<JCVariableDecl> decls, ListBuffer<JCExpression> args) {
+		int i = 0;
+		for (Type t : f.type.getParameterTypes()) {
+			JCVariableDecl d = treeutils.makeVarDef(t, names.fromString("QQNC" + (i++)), ownerSym, p);
+			decls.add(d);
+			args.add(treeutils.makeIdent(p, d.sym));
+		}
 	}
 
 	/** assume (\forall decls; guard ==> fNew(args) == fOld(args)), with its one trigger on fOld(args) when
@@ -26908,7 +26904,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	 *  Every object that existed before then keeps its state, so the method's value at such arguments is
 	 *  unchanged. Returns null when some written location is anything else. */
 	protected /*@ nullable */ JCExpression allocationOnlyGuard(DiagnosticPosition pos, HeapInfo newHeap, java.util.List<?> writes,
-			MethodSymbol fNew, List<JCExpression> args) {
+			List<JCExpression> args) {
 		if (newHeap.label == null) return null;
 		LabelProperties props = labelPropertiesStore.get(newHeap.label);
 		if (props == null) return null;
