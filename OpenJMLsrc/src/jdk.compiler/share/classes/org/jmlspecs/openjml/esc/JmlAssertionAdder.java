@@ -26902,6 +26902,19 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			        JCExpression ok = containsArray(smaller, targetEnv, isSmallerConverted, sr.receiver, sr.range, bigger);
 			        result = ft == null ? ok : treeutils.makeOrSimp(smaller, ft, ok);
 			    }
+			} else if (sr.field == null && sr.receiver != null && sr.receiver.type != null && methodDecl != null) {
+			    // A wildcard 'r.*' has no field of its own, so containsField would compare a missing field with
+			    // every named field of the bigger set. It stands for the fields that expandStoreRefList gives
+			    // 'r.*' in the method being translated (the same list the bigger set was expanded with),
+			    // so require each of them to be contained.
+			    JCExpression all = treeutils.makeBooleanLiteral(smaller, true);
+			    for (VarSymbol v : utils.listJmlVisibleFields(sr.receiver.type.tsym, methodDecl.sym.owner.type.tsym,
+			            methodDecl.sym.flags() & Flags.AccessFlags, false, true)) {
+			        var fsr = M.at(sr.pos).JmlStoreRef(false, null, null, sr.receiver, null, v, sr.originalStoreRef);
+			        all = treeutils.makeAndSimp(smaller, all,
+			                simplifySubset(fsr, bigger, targetEnv, isSmallerConverted, includeFreshTest));
+			    }
+			    result = all;
 			} else {
 			    JCExpression ft = null;
 			    if (sr.receiver != null) {
