@@ -714,9 +714,9 @@ public class escrecord extends EscBase {
                     static P t() { return new P.Bind(null, "g"); }
                 }
                 """
-                ,"/tt/P.java:4: verify: The prover cannot establish an assertion (Precondition) in method t",27
-                ,"/tt/P.java:4: verify: Associated declaration",38
-                ,"/tt/P.java:4: verify: Precondition conjunct is false: null != null",38
+                ,"/tt/P.java:4: verify: The prover cannot establish an assertion (Precondition: /tt/P.java:4:) in method t",27
+                ,"/tt/P.java:4: verify: Associated declaration: /tt/P.java:4:",38
+                ,"/tt/P.java:4: verify: Precondition conjunct is false: name != null",38
                 );
     }
 
