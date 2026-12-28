@@ -971,8 +971,9 @@ public final class String
       @*/
     public /*@ pure @*/ char /*@ non_null @*/ [] toCharArray();
 
-    /*@  public normal_behavior
+    /*@  public behavior
       @    ensures \result != null;
+      @    signals_only RuntimeException; // obj.toString() may throw (FinModel ISSUE-3356)
       @    // FIXME ? \result is fresh?
       @  also public normal_behavior
       @    requires obj == null;
