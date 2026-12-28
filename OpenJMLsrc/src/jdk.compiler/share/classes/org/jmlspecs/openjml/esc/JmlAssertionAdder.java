@@ -1026,6 +1026,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					recordTranslationFailure(pmethodDecl, "inconsistent translation state (" + blockStackFault + ")", null);
 					return null;
 				}
+				if (esc && methodRefusals.containsKey(pmethodDecl)) return null; // reported by MethodProverSMT
 				return modelBody;
 			}
 			feasibilityCheckCount = 0;
@@ -1493,6 +1494,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				recordTranslationFailure(pmethodDecl, "inconsistent translation state (" + blockStackFault + ")", null);
 				return null;
 			}
+			if (esc && methodRefusals.containsKey(pmethodDecl)) return null; // reported by MethodProverSMT
 			return M.at(methodDecl).Block(0, initialStatements.toList());
 		} catch (JmlNotImplementedException e) {
 			throw e;
@@ -2458,7 +2460,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 
 	/**
 	 * Issues a diagnostic message (note) containing the message in the given
-	 * exception.
+	 * exception; while ESC translates a method body, refuses that method instead.
 	 */
 	protected void notImplemented(String location, JmlNotImplementedException source) {
 		notImplemented(location, source, null);
@@ -2467,6 +2469,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	public void notImplemented(String location, JmlNotImplementedException source, JavaFileObject file) {
 		if (racProbe) return;
 		String message = location + source.getMessage();
+		if (refuseNotImplemented(source.pos, message, file)) return;
 		String key = source.pos.getPreferredPosition() + message;
 		JavaFileObject prev = file == null ? null : log.useSource(file);
 		if (rac ? racMessages.add(key) : escMessages.add(key)) {
@@ -2475,11 +2478,43 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		if (file != null) log.useSource(prev);
 	}
 
+	/** Start of the error that refuses a method for a construct the translation leaves out. */
+	protected static final String notImplementedRefusal = "The verifier cannot check this method: Not implemented for static checking: ";
+
+	/** The translation omits the clause or statement that contains an untranslatable construct, whether it is
+	 *  assumed or asserted, so a verdict for the method would not cover it. While ESC translates a method body,
+	 *  the method is refused instead: one error per position, kept for every method that reaches it (an
+	 *  invariant reaches every method), and the method's translation is discarded. A site that reports a bare
+	 *  construct is followed by the clause site that catches the same exception at the same position; the
+	 *  clause's detail replaces the bare one. Returns false outside a method body (class-level translation),
+	 *  where the note is issued as before. */
+	protected boolean refuseNotImplemented(DiagnosticPosition pos, String detail, /*@ nullable */ JavaFileObject file) {
+		if (!esc || methodBodyTranslationDepth == 0 || methodDecl == null || pos == null) return false;
+		JavaFileObject prev = file == null ? null : log.useSource(file);
+		try {
+			String key = log.currentSourceFile() + ":" + pos.getPreferredPosition();
+			Map<Object, JCDiagnostic> refusals = methodRefusals.computeIfAbsent(methodDecl, k -> new java.util.LinkedHashMap<>());
+			JCDiagnostic old = refusals.get(key);
+			if (old != null) {
+				String oldDetail = String.valueOf(old.getArgs()[0]).substring(notImplementedRefusal.length());
+				if (detail.length() <= oldDetail.length() || !detail.endsWith(oldDetail)) return true;
+			}
+			JCDiagnostic d = utils.errorDiag(log.currentSource(), pos, "jml.message", notImplementedRefusal + detail);
+			d.setFlag(JCDiagnostic.DiagnosticFlag.API); // not merged with the same position's error in another method
+			refusals.put(key, d);
+			return true;
+		} finally {
+			if (file != null) log.useSource(prev);
+		}
+	}
+
 	/**
-	 * Issues a diagnostic message (note) containing the given message.
+	 * Issues a diagnostic message (note) containing the given message; while ESC
+	 * translates a method body, refuses that method instead.
 	 */
     public void notImplemented(DiagnosticPosition pos, String message, JavaFileObject file) {
         if (racProbe) return;
+        if (refuseNotImplemented(pos, message, file)) return;
         String key = pos.getPreferredPosition() + message;
         if (rac ? !racMessages.add(key) : !escMessages.add(key)) return;
         JavaFileObject prev = file == null ? null : log.useSource(file);
@@ -9220,6 +9255,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 	public Type knownDynamicType(JCExpression r) {
 		return dynamicTypes.get(r);
 	}
+
+	/** Methods that are not proved because their translation would not check everything they state, with the
+	 *  errors that say why, in the order found and keyed by what each is about; reported when the method would
+	 *  be proved, in place of a verdict, while the class's other methods are proved. */
+	public final Map<JmlMethodDecl, Map<Object, JCDiagnostic>> methodRefusals = new HashMap<>();
 
 	// OK
 	@Override
@@ -19870,8 +19910,13 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			case wfltID:
 			case wfleID:
 				// TODO: Not yet implemented
-				eresult = treeutils.trueLit;
-				break;
+				if (rac) {
+					eresult = treeutils.trueLit;
+					break;
+				}
+				// true would let an asserted ordering pass unchecked
+				notImplemented(that, "well-founded ordering operations");
+				throw new JmlNotImplementedException(that, "well-founded ordering operations");
 
 			case subtypeofID: // JML subtype
 			case subtypeofeqID: {// JML subtype
