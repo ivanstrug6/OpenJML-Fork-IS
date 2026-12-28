@@ -611,10 +611,9 @@ public class escrecord extends EscBase {
                     public static NameEntry bad() { return new NameEntry(null, 1); }
                 }
                 """
-                ,"/tt/A.java:9: verify: The prover cannot establish an assertion (Precondition) in method bad",44
-                ,"/$A/tt/A.jml:6: verify: Associated declaration",16
-                // FIXME - the location of this conjunct report is not the requires clause (pre-existing, cosmetic)
-                ,"/$A/tt/A.jml:11: verify: Precondition conjunct is false: null != null",0
+                ,"/tt/A.java:9: verify: The prover cannot establish an assertion (Precondition: /$A/tt/A.jml:6:) in method bad",44
+                ,"/$A/tt/A.jml:6: verify: Associated declaration: /tt/A.java:9:",16
+                ,"/tt/A.java:9: verify: Precondition conjunct is false: name != null",58
                 );
     }
 

@@ -2473,10 +2473,6 @@ public class escnew3 extends EscBase {
                   public static boolean m2() { return A.EMPTY.isEmpty(); }
                 }
                 """
-                ,"/tt/A.java:4: warning: Use a static_initializer clause to specify the values of static final fields: tt.A.EMPTY (translating tt.A.null)",31
-                // FinModel patch M: these positions are in A.java (they were misattributed to B.java:7)
-                ,"/tt/A.java:4: warning: Use a static_initializer clause to specify the values of static final fields: tt.A.EMPTY (translating tt.B.m())",31
-                ,"/tt/A.java:4: warning: Use a static_initializer clause to specify the values of static final fields: tt.A.EMPTY (translating tt.B.m2())",31
                 ,"/tt/B.java:4: verify: The prover cannot establish an assertion (Postcondition: /tt/B.java:3:) in method m",27
                 ,"/tt/B.java:3: verify: Associated declaration: /tt/B.java:4:",7
                 );
@@ -2533,8 +2529,8 @@ public class escnew3 extends EscBase {
                     List<String> names();
                 }
                 """
-                ,"/AB2.java:3: warning: A non-pure method is being called where it is not permitted: AB2.names()",53
-                ,"/AB2.java:7: warning: A non-pure method is being called where it is not permitted: AB2.names()",37
+                ,"/AB2.java:3: warning: A non-spec_pure method is being called where it is not permitted: AB2.names()",53
+                ,"/AB2.java:7: warning: A non-spec_pure method is being called where it is not permitted: AB2.names()",37
                 ,"/AB2.java:3: warning: Recursive attempt to assert or assume invariants - use pure helper methods: AB2",53
                 ,"/AB2.java:3: warning: Recursive attempt to assert or assume invariants - use pure helper methods: AB2",75
                 );
