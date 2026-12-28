@@ -317,7 +317,12 @@ public class JmlMemberEnter extends MemberEnter  {// implements IJmlVisitor {
     				}
     			}
     		} else if (t instanceof JmlMethodDecl specMethodDecl) {
-    			var matchSym = matchMethod(specMethodDecl, sourceDecl.sym, env, false);
+    			var foundSym = matchMethod(specMethodDecl, sourceDecl.sym, env, false);
+    			// matchMethod also finds methods inherited from supertypes. A model method that matches an
+    			// inherited one overrides it: it is a new method of this class, entered like any model method
+    			// with no match (memberEnter below gives it a fresh symbol). Treating it as a clash with a
+    			// declaration of this class would find no Java declaration to clash with.
+    			final var matchSym = (foundSym != null && utils.isJML(specMethodDecl) && foundSym.owner != sourceDecl.sym) ? null : foundSym;
     			var decl = matchSym == null ? null : sourceDecl.defs.stream().filter(tt->(tt instanceof JmlMethodDecl md && md.sym == matchSym)).findFirst().orElse(null);
     			JmlMethodDecl javaMethodDecl = (JmlMethodDecl)decl;
     			if (utils.isJML(specMethodDecl)) {
