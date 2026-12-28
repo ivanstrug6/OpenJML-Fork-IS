@@ -203,7 +203,7 @@ public class escfm3421 extends EscBase {
                 );
     }
 
-    /** RED-expected: a static invariant using the lock-ordering operator <# is reached by the constructor and by m, so both are refused at the invariant. */
+    /** A static invariant using the lock-ordering operator <# is refused at the invariant for m; the implicit default constructor is pure and is not checked against it. */
     @Test(timeout = 120000)
     public void testStaticInvariantLockRefused() {
         expectedExit = 1;
@@ -218,6 +218,28 @@ public class escfm3421 extends EscBase {
                     //@ public static invariant x <# y;
 
                     public static void m() { x = new Object(); }
+                }
+                """
+                ,"/tt/A.java:7: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
+                );
+    }
+
+    /** An explicit constructor without a spec is not pure, so the static invariant using <# is refused for it as well as for m. */
+    @Test(timeout = 120000)
+    public void testStaticInvariantLockRefusedExplicitConstructor() {
+        expectedExit = 1;
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+
+                public class A {
+                    public static /*@ nullable @*/ Object x;
+                    public static /*@ nullable @*/ Object y;
+
+                    //@ public static invariant x <# y;
+
+                    public static void m() { x = new Object(); }
+                    public A() { }
                 }
                 """
                 ,"/tt/A.java:7: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35

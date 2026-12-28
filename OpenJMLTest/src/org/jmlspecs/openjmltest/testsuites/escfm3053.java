@@ -42,13 +42,7 @@ public class escfm3053 extends EscBase {
                     public /*@ pure @*/ int get() { return v; }
                 }
                 """
-                ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Main.m(Inv))",33
-                ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Main.m(Inv))",32
                 ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
-                ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Inv.Inv())",33
-                ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Inv.Inv())",32
-                ,"/Inv.java:4: warning: Use a static_initializer clause to specify the values of static final fields: Inv.A (translating Inv.get())",33
-                ,"/Inv.java:3: warning: Use a static_initializer clause to specify the values of static final fields: Inv.B (translating Inv.get())",32
                 ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
                 ,"/Inv.java:4: error: The verifier cannot check this method: Not implemented for static checking: invariant clause containing Lock ordering operations",35
                 );

@@ -162,6 +162,8 @@ public class escfm3392 extends EscBase {
         helpOnDisk("/tmp/escfm3392/control", "T"
                 ,"/tmp/escfm3392/control/src/p/T.java:7: verify: The prover cannot establish an assertion (Postcondition: /tmp/escfm3392/control/src/p/T.jml:4:) in method reg",9
                 ,"/tmp/escfm3392/control/src/p/T.jml:4: verify: Associated declaration: /tmp/escfm3392/control/src/p/T.java:7:",9
+                ,"/tmp/escfm3392/control/src/p/G.java:19: verify: The prover cannot establish an assertion (Postcondition: /tmp/escfm3392/control/src/p/G.jml:26:) in method make",9
+                ,"/tmp/escfm3392/control/src/p/G.jml:26: verify: Associated declaration: /tmp/escfm3392/control/src/p/G.java:19:",9
                 );
     }
 }

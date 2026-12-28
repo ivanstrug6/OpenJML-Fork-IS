@@ -9,7 +9,7 @@ import org.openjml.runners.ParameterizedWithNames;
  *  exit, including paths that join after a switch (statement, expression or fall-through), a nested if, or a
  *  return inside try/finally. In every case get() is a pure method with ensures \result == f. A false
  *  program is reported; its true twin proves; a path twin (ensures <path condition> ==> false) is reported,
- *  which shows the path is reachable. A break or continue out of a try/finally is refused. A test marked
+ *  which shows the path is reachable. A break or continue out of a try/finally is checked, with the finally block run before the jump. A test marked
  *  RED-expected fails on the unfixed prover. */
 @org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 @RunWith(ParameterizedWithNames.class)
@@ -735,10 +735,9 @@ public class escfm3419 extends EscBase {
                 );
     }
 
-    /** RED-expected: a break that leaves a try/finally is refused, with no proof result for the method. */
+    /** A break that leaves a try/finally runs the finally block first, so f is 2 on exit when b is true and ensures f == 1 fails. */
     @Test(timeout = 120000)
-    public void testBreakOutOfFinallyRefused() {
-        expectedExit = 1;
+    public void testBreakOutOfFinallyFails() {
         addOptions("--no-smt-strings");
         helpEsc("tt.A", """
                 package tt;
@@ -764,14 +763,78 @@ public class escfm3419 extends EscBase {
                     }
                 }
                 """
-                ,"/tt/A.java:17: error: The verifier does not support break or continue out of a try-finally block",35
+                ,"/tt/A.java:14: verify: The prover cannot establish an assertion (Postcondition: /tt/A.java:13:) in method breakFinally",17
+                ,"/tt/A.java:13: verify: Associated declaration: /tt/A.java:14:",9
                 );
     }
 
-    /** RED-expected: a continue that leaves a try/finally is refused, with no proof result for the method. */
+    /** Twin of testBreakOutOfFinallyFails: the postcondition that matches the finally-then-break order proves. */
     @Test(timeout = 120000)
-    public void testContinueOutOfFinallyRefused() {
-        expectedExit = 1;
+    public void testBreakOutOfFinallyProves() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+
+                public class A {
+                    public int f;
+
+                    //@ public normal_behavior
+                    //@   ensures \\result == f;
+                    //@ pure
+                    public int get() { return f; }
+
+                    //@ requires f == 0;
+                    //@ assignable f;
+                    //@ ensures b ? f == 2 : f == 1;
+                    public void breakFinally(boolean b) {
+                        //@ loop_writes f;
+                        while (true) {
+                            if (b) { try { f = 1; break; } finally { f = 2; } }
+                            f = 1;
+                            break;
+                        }
+                    }
+                }
+                """
+                );
+    }
+
+    /** Twin of testBreakOutOfFinallyFails: ensures b ==> false is reported, which shows the break path is reachable. */
+    @Test(timeout = 120000)
+    public void testBreakOutOfFinallyPathReachable() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+
+                public class A {
+                    public int f;
+
+                    //@ public normal_behavior
+                    //@   ensures \\result == f;
+                    //@ pure
+                    public int get() { return f; }
+
+                    //@ requires f == 0;
+                    //@ assignable f;
+                    //@ ensures b ==> false;
+                    public void breakFinally(boolean b) {
+                        //@ loop_writes f;
+                        while (true) {
+                            if (b) { try { f = 1; break; } finally { f = 2; } }
+                            f = 1;
+                            break;
+                        }
+                    }
+                }
+                """
+                ,"/tt/A.java:14: verify: The prover cannot establish an assertion (Postcondition: /tt/A.java:13:) in method breakFinally",17
+                ,"/tt/A.java:13: verify: Associated declaration: /tt/A.java:14:",9
+                );
+    }
+
+    /** A continue that leaves a try/finally runs the finally block first, so f is 2 after the loop when b is true and ensures f == 1 fails. */
+    @Test(timeout = 120000)
+    public void testContinueOutOfFinallyFails() {
         addOptions("--no-smt-strings");
         helpEsc("tt.A", """
                 package tt;
@@ -790,6 +853,7 @@ public class escfm3419 extends EscBase {
                     public void continueFinally(boolean b) {
                         int i = 0;
                         //@ loop_invariant 0 <= i && i <= 1;
+                        //@ loop_invariant i == 1 ==> f == (b ? 2 : 1);
                         //@ loop_writes f, i;
                         //@ decreases 1 - i;
                         while (i < 1) {
@@ -800,7 +864,43 @@ public class escfm3419 extends EscBase {
                     }
                 }
                 """
-                ,"/tt/A.java:21: error: The verifier does not support break or continue out of a try-finally block",35
+                ,"/tt/A.java:14: verify: The prover cannot establish an assertion (Postcondition: /tt/A.java:13:) in method continueFinally",17
+                ,"/tt/A.java:13: verify: Associated declaration: /tt/A.java:14:",9
+                );
+    }
+
+    /** Twin of testContinueOutOfFinallyFails: the postcondition that matches the finally-then-continue order proves. */
+    @Test(timeout = 120000)
+    public void testContinueOutOfFinallyProves() {
+        addOptions("--no-smt-strings");
+        helpEsc("tt.A", """
+                package tt;
+
+                public class A {
+                    public int f;
+
+                    //@ public normal_behavior
+                    //@   ensures \\result == f;
+                    //@ pure
+                    public int get() { return f; }
+
+                    //@ requires f == 0;
+                    //@ assignable f;
+                    //@ ensures b ? f == 2 : f == 1;
+                    public void continueFinally(boolean b) {
+                        int i = 0;
+                        //@ loop_invariant 0 <= i && i <= 1;
+                        //@ loop_invariant i == 1 ==> f == (b ? 2 : 1);
+                        //@ loop_writes f, i;
+                        //@ decreases 1 - i;
+                        while (i < 1) {
+                            i++;
+                            if (b) { try { f = 1; continue; } finally { f = 2; } }
+                            f = 1;
+                        }
+                    }
+                }
+                """
                 );
     }
 
