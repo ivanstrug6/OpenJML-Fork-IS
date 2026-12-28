@@ -100,7 +100,6 @@ public class SMTTranslator extends JmlTreeScanner {
     final protected ISort float32Sort;
     final protected ISort float64Sort;
     final protected ISort stringSort;
-    final protected ISort intsetSort;
           protected ISort rangeSort;
     final protected IExpr.ISymbol distinctSym;
     final protected IExpr.ISymbol iteSym;
@@ -310,7 +309,6 @@ public class SMTTranslator extends JmlTreeScanner {
         stringSym = F.symbol("STRINGJML"); // STRING is a reserved word in SMT-LIB
         ARRAYSym = F.symbol("ARRAY"); // for the JML \array type
         stringSort = F.createSortExpression(stringSym);
-        intsetSort = F.createSortExpression(arraySym, intSort, boolSort);
         eqSym = F.symbol("="); // Name determined by SMT Core theory
         leSym = F.symbol("<="); // Name determined by SMT Ints theory
         iteSym = F.symbol("ite"); // Name determined by SMT Core theory
@@ -1865,7 +1863,12 @@ public class SMTTranslator extends JmlTreeScanner {
     
     int ptmp = 0;
 
-    
+    /** The sort of \bigint in this method's arithmetic mode; also the index sort of \intset and
+     * \intmap, whose indices are \bigint values */
+    protected ISort bigintSort() {
+        return useBV ? bv32Sort : intSort;
+    }
+
     // FIXME - review this - need to choose between java and jml - may depend on the artihmetic mode
     /** Converts a Java/JML type into an SMT Sort */
     public ISort convertSort(Type t) {
@@ -1880,7 +1883,7 @@ public class SMTTranslator extends JmlTreeScanner {
             if (t.tsym == JmlPrimitiveTypes.stringTypeKind.getSymbol(context)) {
                 return stringSort;
             } else if (t.tsym == BIGINT) {
-                return useBV ? bv32Sort : intSort;
+                return bigintSort();
             } else if (t.tsym == REAL) { // FIXME - settle on which
                 addReal();
                 return realSort;
@@ -1928,9 +1931,13 @@ public class SMTTranslator extends JmlTreeScanner {
             } else if (ts.startsWith("org.jmlspecs.lang.internal.intmap") || ts.equals("\\intmap")) {
                 Type t1 = t.getTypeArguments().head;
                 ISort s1 = convertSort(t1);
-                return F.createSortExpression(arraySym, intSort, s1);
+                // Indexed by \bigint values (e.g. Map.jml's key.uniqueHash), so the index sort is
+                // \bigint's sort in this method's arithmetic mode: Int, or BitVec 32 in bit-vector mode
+                return F.createSortExpression(arraySym, bigintSort(), s1);
             } else if (ts.equals("org.jmlspecs.lang.internal.intset") || ts.equals("\\intset")) {
-                return intsetSort;
+                // Indexed by \bigint values, so the index sort is \bigint's sort in this method's
+                // arithmetic mode, which is known only per conversion
+                return F.createSortExpression(arraySym, bigintSort(), boolSort);
             } else if (t.tsym == JmlPrimitiveTypes.rangeTypeKind.getSymbol(context)) {
                 return rangeSort;
             } else if (t.isParameterized()) {
