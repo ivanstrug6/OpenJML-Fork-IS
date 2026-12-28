@@ -23001,11 +23001,11 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			if (!rac) {
 				ListBuffer<JCStatement> prev = nonignoredStatements;
 				try {
-					if (translatingJML) {
-						nonignoredStatements = new ListBuffer<JCStatement>();
-						pushBlock(); // A // FIXME - we have not implemented guarding conditions for expressions
-										// inside quantifiers
-					}
+					// Statements generated inside the binder belong to it, whether the quantifier
+					// comes from a contract or from a method body.
+					nonignoredStatements = new ListBuffer<JCStatement>();
+					pushBlock(); // A // FIXME - we have not implemented guarding conditions for expressions
+									// inside quantifiers
 					List<JCVariableDecl> dd = copy(that.decls);
 					JCExpression range = convertNoSplit(that.range);
 					if (range != null)
@@ -23201,15 +23201,13 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					    result = eresult = q;
 					}
 				} finally {
-					if (translatingJML) {
-						popBlock(); // A
-						if (prev == null) {
-							currentStatements.addAll(nonignoredStatements);
-							nonignoredStatements = prev;
-						} else {
-							prev.addAll(nonignoredStatements);
-							nonignoredStatements = prev;
-						}
+					popBlock(); // A
+					if (prev == null) {
+						currentStatements.addAll(nonignoredStatements);
+						nonignoredStatements = prev;
+					} else {
+						prev.addAll(nonignoredStatements);
+						nonignoredStatements = prev;
 					}
 				}
 				if (splitExpressions) {
