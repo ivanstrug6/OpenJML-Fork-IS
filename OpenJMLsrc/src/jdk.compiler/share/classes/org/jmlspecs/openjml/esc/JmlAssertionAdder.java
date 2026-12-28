@@ -26808,8 +26808,40 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		JmlQuantifiedExpr q = M.at(p).JmlQuantifiedExpr(qforallKind, decls.toList(), null, body);
 		q.triggers = List.<JCExpression>of(eNew);
 		q.type = syms.booleanType;
-		addStat(comment(pos, "No-change axiom for " + msym + " from heap " + oldHeap.heapID + " to heap " + newHeap.heapID, null));
-		addStat(M.at(p).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, q));
+		JCStatement note = comment(pos, "No-change axiom for " + msym + " from heap " + oldHeap.heapID + " to heap " + newHeap.heapID, null);
+		JCStatement axiom = M.at(p).JmlStatementExpr("assume", StatementExprExtensions.assumeClause, Label.METHODAXIOM, q);
+		// The guard reads values computed where newHeap begins: the join's branch conditions, or the state
+		// change's precondition, receiver and new object. These axioms go into the current heap's block, which
+		// every path reaches after those values are defined only when every path into the current heap passes
+		// through newHeap. Otherwise (e.g. the current heap is a loop's head heap after the loop, and newHeap
+		// begins in the loop body) the axiom goes into newHeap's own block, which follows those values on every
+		// path into it; with no such block it is omitted.
+		if (!heapOnEveryPathTo(newHeap, currentHeap, new HashMap<>())) {
+			JCBlock own = newHeap.methodAxiomsBlock;
+			if (own != null) own.stats = own.stats.append(note).append(axiom);
+			return;
+		}
+		addStat(note);
+		addStat(axiom);
+	}
+
+	/** True when every path into heap 'to' passes through heap 'from', following each heap's recorded
+	 *  predecessors. Heap ids grow in translation order and a heap's predecessors are created before it, so a
+	 *  heap with a larger id than 'to' is never on a path into it; a heap with no predecessors is a path's start. */
+	protected boolean heapOnEveryPathTo(HeapInfo from, HeapInfo to, Map<Integer, Boolean> known) {
+		if (to.heapID == from.heapID) return true;
+		if (to.heapID < from.heapID) return false;
+		Boolean k = known.get(to.heapID);
+		if (k != null) return k;
+		HeapInfo h = methodEnv.allHeaps.get(to.heapID);
+		if (h == null) h = to;
+		boolean all = !h.previousHeaps.isEmpty();
+		for (HeapInfo prev : h.previousHeaps) {
+			if (!all) break;
+			all = heapOnEveryPathTo(from, prev, known);
+		}
+		known.put(to.heapID, all);
+		return all;
 	}
 
 	/** For the state change of a pure constructor call (recorded as its JCNewClass), which writes only fields
