@@ -1464,10 +1464,16 @@ public class Utils {
         ann.sourcefile = log().currentSourceFile();
         ann.kind = jt;
         ann.annotationType.type = ann.type = jt.annotationType(context);
-        // javac's Check reads the attribute and name symbols of every annotation, e.g. under -Xlint:exports (#857)
+        // javac's Check reads the attribute and name symbols of every annotation, e.g. under -Xlint:exports (#857).
+        // A type annotation may be placed in a type position (a JCAnnotatedType), where TypeAnnotations sets the
+        // position of its attribute, so it carries a TypeCompound, as javac's Annotate.attributeTypeAnnotation makes;
+        // a TypeCompound is also a Compound, so a declaration position reads it the same way.
         if (ann.type != null) {
-            ann.attribute = new com.sun.tools.javac.code.Attribute.Compound(ann.type,
-                    com.sun.tools.javac.util.List.nil());
+            ann.attribute = jt instanceof TypeAnnotationKind
+                    ? new com.sun.tools.javac.code.Attribute.TypeCompound(ann.type,
+                            com.sun.tools.javac.util.List.nil(), com.sun.tools.javac.code.TypeAnnotationPosition.unknown)
+                    : new com.sun.tools.javac.code.Attribute.Compound(ann.type,
+                            com.sun.tools.javac.util.List.nil());
             Symbol s = ann.type.tsym;
             JCTree t = ann.annotationType;
             while (t instanceof JCFieldAccess fa && s != null) {

@@ -8373,7 +8373,6 @@ public class JmlAttr extends Attr implements IJmlVisitor {
         } else {
             JCAnnotation ann = utils.modToAnnotationAST(defaultNullity, arg.pos, arg.pos); // FIXME - better position
             var ttt = jmlMaker.at(arg).AnnotatedType(List.<JCAnnotation>of(ann), arg).setType(arg.type); // FIXME - should this be a type with annotation
-            // FIXME - the new annotation does not have its attribute field set, which can cause a later crash
             return ttt;
         }
     }
