@@ -237,6 +237,51 @@ public class escfm3550 extends EscBase {
                 );
     }
 
+    /** Control: Objects.toString(Object) equals the argument's modelString when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testObjectsToStringModeledControl() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                import java.util.Objects;
+                public class TestJava {
+                    static class E {
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "x"; }
+                    }
+                    public void m() {
+                        E e = new E();
+                        //@ check Objects.toString(e).chars == e.modelString;
+                    }
+                }
+                """
+                );
+    }
+
+    /** Control: PrintStream.print(Object) appends the argument's modelString to the output when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testPrintStreamPrintModeledControl() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E {
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "x"; }
+                    }
+                    public void m(java.io.PrintStream ps) {
+                        E e = new E();
+                        //@ ghost \\string before = ps.outputText;
+                        ps.print((Object) e);
+                        //@ check ps.outputText == before + e.modelString;
+                    }
+                }
+                """
+                );
+    }
+
     /** Control: a Throwable's message is not equal to the modelString of a different object. */
     @Test(timeout = 120000)
     public void testThrowableMessageOtherObjectControl() {
