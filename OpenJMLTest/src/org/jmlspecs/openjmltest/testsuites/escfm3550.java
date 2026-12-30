@@ -131,11 +131,12 @@ public class escfm3550 extends EscBase {
                     }
                     public void m() {
                         E e = new E();
-                        //@ check Objects.toString(e).chars == e.modelString;
+                        String s = Objects.toString(e);
+                        //@ check s != null && s.chars == e.modelString;
                     }
                 }
                 """
-                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
                 );
     }
 
@@ -155,11 +156,12 @@ public class escfm3550 extends EscBase {
                     }
                     public void m() {
                         E e = new E();
-                        //@ check Objects.toString(e, "d").chars == e.modelString;
+                        String s = Objects.toString(e, "d");
+                        //@ check s != null && s.chars == e.modelString;
                     }
                 }
                 """
-                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
                 );
     }
 
@@ -229,11 +231,12 @@ public class escfm3550 extends EscBase {
                     }
                     public void m() {
                         E e = new E(); E e2 = new E();
-                        //@ check Objects.toString(e).chars == e2.modelString;
+                        String s = Objects.toString(e);
+                        //@ check s != null && s.chars == e2.modelString;
                     }
                 }
                 """
-                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
                 );
     }
 
@@ -252,7 +255,8 @@ public class escfm3550 extends EscBase {
                     }
                     public void m() {
                         E e = new E();
-                        //@ check Objects.toString(e).chars == e.modelString;
+                        String s = Objects.toString(e);
+                        //@ check s != null && s.chars == e.modelString;
                     }
                 }
                 """
