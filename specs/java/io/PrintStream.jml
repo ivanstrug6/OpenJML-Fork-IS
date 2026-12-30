@@ -143,8 +143,8 @@ public class PrintStream extends FilterOutputStream implements Closeable, Append
     @   requires true;
     @   modifies outputText, endsInNewLine;
     @   ensures endsInNewLine & isOpen;
-    @   ensures outputText == (obj != null ? (\old(outputText) + obj.modelString + CharSequence.eol.chars)
-    @                                      : (\old(outputText) + "null".chars + CharSequence.eol.chars));
+    @   ensures obj != null ? (obj.toStringModeled ==> outputText == \old(outputText) + obj.modelString + CharSequence.eol.chars) // FinModel ISSUE-3550: obj.toString() equals obj.modelString only when obj's toString is modeled
+    @                       : outputText == \old(outputText) + "null".chars + CharSequence.eol.chars;
     @*/
     //+RAC@ public normal_behavior assigns objectState; 
     public void println(/*@ nullable */Object obj);
@@ -153,8 +153,8 @@ public class PrintStream extends FilterOutputStream implements Closeable, Append
     @   requires true;
     @   modifies outputText, endsInNewLine;
     @   ensures isOpen;
-    @   ensures outputText == (obj != null ? (\old(outputText) + obj.modelString)
-    @                                      : (\old(outputText) + "null".chars));
+    @   ensures obj != null ? (obj.toStringModeled ==> outputText == \old(outputText) + obj.modelString) // FinModel ISSUE-3550: obj.toString() equals obj.modelString only when obj's toString is modeled
+    @                       : outputText == \old(outputText) + "null".chars;
     @*/
     //+RAC@ public normal_behavior assigns objectState; 
     public void print(/*@ nullable */Object obj);
