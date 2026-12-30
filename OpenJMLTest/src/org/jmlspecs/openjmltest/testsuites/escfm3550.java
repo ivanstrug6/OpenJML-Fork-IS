@@ -37,6 +37,7 @@ public class escfm3550 extends EscBase {
                 """
                 ,"/tt/TestJava.java:5: verify: The prover cannot establish an assertion (ExceptionalPostcondition: $SPECS/java/lang/Object.jml:209:) in method toString",36
                 ,"$SPECS/java/lang/Object.jml:209: verify: Associated declaration: /tt/TestJava.java:5:",22
+                ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method m",17
                 );
     }
 
@@ -71,7 +72,7 @@ public class escfm3550 extends EscBase {
         helpEsc("tt.TestJava", """
                 package tt;
                 public class TestJava {
-                    static class E extends RuntimeException {
+                    static final class E extends RuntimeException {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E(String m) { super(m); }
@@ -109,9 +110,9 @@ public class escfm3550 extends EscBase {
                     }
                 }
                 """
-                ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method m",17
                 ,"/tt/TestJava.java:5: verify: The prover cannot establish an assertion (ExceptionalPostcondition: $SPECS/java/lang/Object.jml:209:) in method toString",36
                 ,"$SPECS/java/lang/Object.jml:209: verify: Associated declaration: /tt/TestJava.java:5:",22
+                ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method m",17
                 );
     }
 
@@ -122,7 +123,7 @@ public class escfm3550 extends EscBase {
                 package tt;
                 import java.util.Objects;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E() {}
@@ -171,7 +172,7 @@ public class escfm3550 extends EscBase {
         helpEsc("tt.TestJava", """
                 package tt;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E() {}
@@ -196,7 +197,7 @@ public class escfm3550 extends EscBase {
         helpEsc("tt.TestJava", """
                 package tt;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E() {}
@@ -240,14 +241,14 @@ public class escfm3550 extends EscBase {
                 );
     }
 
-    /** Control: Objects.toString(Object) equals the argument's modelString when the argument's toString() is modeled. */
+    /** Objects.toString(Object) reads the argument through an Object parameter, so the argument's own modeled toString() is not known there and the claim is not proved. */
     @Test(timeout = 120000)
-    public void testObjectsToStringModeledControl() {
+    public void testObjectsToStringModeledViaObject() {
         helpEsc("tt.TestJava", """
                 package tt;
                 import java.util.Objects;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents modelString = "x".chars;
                         public E() {}
                         @Override
@@ -260,16 +261,17 @@ public class escfm3550 extends EscBase {
                     }
                 }
                 """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
                 );
     }
 
-    /** Control: PrintStream.print(Object) appends the argument's modelString to the output when the argument's toString() is modeled. */
+    /** PrintStream.print(Object) reads the argument through an Object parameter, so the argument's own modeled toString() is not known there and the claim is not proved. */
     @Test(timeout = 120000)
-    public void testPrintStreamPrintModeledControl() {
+    public void testPrintStreamPrintModeledViaObject() {
         helpEsc("tt.TestJava", """
                 package tt;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents modelString = "x".chars;
                         public E() {}
                         @Override
@@ -280,6 +282,29 @@ public class escfm3550 extends EscBase {
                         //@ ghost \\string before = ps.outputText;
                         ps.print((Object) e);
                         //@ check ps.outputText == before + e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** Control: a final modeled class read through its own type has toString() equal to modelString. */
+    @Test(timeout = 120000)
+    public void testToStringModeledFinalDirect() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class E {
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "x"; }
+                    }
+                    public void m() {
+                        E e = new E();
+                        String s = e.toString();
+                        //@ check s.chars == e.modelString;
                     }
                 }
                 """

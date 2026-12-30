@@ -74,12 +74,12 @@ public class escObjectMethods extends EscBase {
                 """
                 package tt;
                 public class TestJava {
-                    static class B {
+                    static final class B {
                         //@ public represents toStringModeled = false;
                         @Override
                         public String toString() { return "b"; }
                     }
-                    static class C {
+                    static final class C {
                         int a; //@ in modelString;
                         //@ private represents modelString = ("" + a).chars;
                         @Override
