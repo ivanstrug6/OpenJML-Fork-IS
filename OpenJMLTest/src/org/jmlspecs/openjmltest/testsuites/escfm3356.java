@@ -54,6 +54,8 @@ public class escfm3356 extends EscBase {
                     }
                 }
                 """
+                ,"/tt/A.java:6: verify: The prover cannot establish an assertion (ExceptionalPostcondition: $SPECS/java/lang/Object.jml:209:) in method toString",36
+                ,"$SPECS/java/lang/Object.jml:209: verify: Associated declaration: /tt/A.java:6:",22
                 ,"/tt/A.java:13: verify: The prover cannot establish an assertion (ExceptionalPostcondition: /tt/A.java:8:) in method m",21
                 ,"/tt/A.java:8: verify: Associated declaration: /tt/A.java:13:",16
                 );

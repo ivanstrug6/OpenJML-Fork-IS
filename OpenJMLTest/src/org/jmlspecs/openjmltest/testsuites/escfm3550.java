@@ -47,7 +47,7 @@ public class escfm3550 extends EscBase {
         helpEsc("tt.TestJava", """
                 package tt;
                 public class TestJava {
-                    static class E extends RuntimeException {
+                    static final class E extends RuntimeException {
                         //@ public represents modelString = "x".chars;
                         public E(String m) { super(m); }
                         @Override
@@ -63,6 +63,7 @@ public class escfm3550 extends EscBase {
                 """
                 ,"/tt/TestJava.java:7: verify: The prover cannot establish an assertion (Postcondition: $SPECS/java/lang/Object.jml:210:) in method toString",36
                 ,"$SPECS/java/lang/Object.jml:210: verify: Associated declaration: /tt/TestJava.java:7:",11
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
                 );
     }
 
@@ -148,7 +149,7 @@ public class escfm3550 extends EscBase {
                 package tt;
                 import java.util.Objects;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E() {}
@@ -223,7 +224,7 @@ public class escfm3550 extends EscBase {
                 package tt;
                 import java.util.Objects;
                 public class TestJava {
-                    static class E {
+                    static final class E {
                         //@ public represents toStringModeled = false;
                         //@ public represents modelString = "x".chars;
                         public E() {}

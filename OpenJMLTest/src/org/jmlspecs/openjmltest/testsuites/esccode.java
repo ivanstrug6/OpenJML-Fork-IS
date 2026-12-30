@@ -173,6 +173,36 @@ public class esccode extends EscBase {
         helpEsc("tt.TestJava",
                 """
                 package tt;
+                public final class TestJava extends A {
+                  //@ public code normal_behavior
+                  //@    ensures \\result >= 10;
+                  public int n() {
+                    return m();
+                  }
+                  //@ also public code normal_behavior
+                  //@    ensures \\result >= 10;
+                  public int m() {
+                    return 0;
+                  }
+                }
+                 class A {
+                  //@ public code normal_behavior
+                  //@    ensures true;
+                  public int m() {
+                    return 20;
+                  }
+                }
+                """
+                );
+    }
+
+    /** A subclass may override m(), whose code case it does not inherit, so n()'s postcondition cannot rest on it. */
+    @Test
+    public void testCode7NonFinal() {
+        main.addOptions("--method=n"); // This is part of the test, not debugging
+        helpEsc("tt.TestJava",
+                """
+                package tt;
                 public class TestJava extends A {
                   //@ public code normal_behavior
                   //@    ensures \\result >= 10;
@@ -193,6 +223,8 @@ public class esccode extends EscBase {
                   }
                 }
                 """
+                ,"/tt/TestJava.java:6: verify: The prover cannot establish an assertion (Postcondition: /tt/TestJava.java:4:) in method n",5
+                ,"/tt/TestJava.java:4: verify: Associated declaration: /tt/TestJava.java:6:",10
                 );
     }
 
@@ -232,7 +264,7 @@ public class esccode extends EscBase {
         helpEsc("tt.TestJava",
                 """
                 package tt;
-                public class TestJava extends A {
+                public final class TestJava extends A {
                   //@ public code normal_behavior
                   //@    ensures \\result > 10;
                   public int n() {

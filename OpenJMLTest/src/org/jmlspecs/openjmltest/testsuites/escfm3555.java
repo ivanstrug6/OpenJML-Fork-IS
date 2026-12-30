@@ -641,4 +641,143 @@ public class escfm3555 extends EscBase {
                 ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method n",13
                 );
     }
+
+    // ---- relational (\such_that) clauses: the fact is assumed against the read's receiver (ISSUE-3564) ----
+
+    /** A nullable reference-typed model field with a \such_that clause is read through a final class: o instanceof String is proved, o == null and false warn. */
+    @Test(timeout = 120000)
+    public void testSuchThatReferenceNullableField() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class F {
+                        //@ public model nullable Object o;
+                        //@ public represents o \\such_that o instanceof String;
+                    }
+                    public void m() { F f = new F(); //@ check f.o instanceof String;
+                        //@ check f.o == null;
+                        //@ check false;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:9: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:8: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** An explicit this.v in a \such_that clause is read against the receiver: f.v > 0 is proved, f.v < 0 and false warn. */
+    @Test(timeout = 120000)
+    public void testSuchThatExplicitThis() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class F {
+                        //@ public model int v;
+                        //@ public represents v \\such_that this.v > 0;
+                    }
+                    public void m() { F f = new F(); //@ check f.v > 0;
+                        //@ check f.v < 0;
+                        //@ check false;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:9: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:8: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** A non-final class's \such_that clause holds for new F() (exact class F): f.v > 0 is proved, f.v < 0 and false warn. */
+    @Test(timeout = 120000)
+    public void testSuchThatNonFinalClassExactClassFromNew() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class F {
+                        //@ public model int v;
+                        //@ public represents v \\such_that v > 0;
+                    }
+                    public void m() { F f = new F(); //@ check f.v > 0;
+                        //@ check f.v < 0;
+                        //@ check false;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:9: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:8: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** Inside the final class, both this.v and bare v read the \such_that clause: both are proved, v < 0 and false warn. */
+    @Test(timeout = 120000)
+    public void testSuchThatReadInsideClassThisAndBare() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class F {
+                        //@ public model int v;
+                        //@ public represents v \\such_that v > 0;
+                        void g() { //@ check this.v > 0;
+                            //@ check v > 0;
+                            //@ check v < 0;
+                            //@ check false;
+                        }
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:9: verify: The prover cannot establish an assertion (Assert) in method g",17
+                ,"/tt/TestJava.java:8: verify: The prover cannot establish an assertion (Assert) in method g",17
+                );
+    }
+
+    /** Two receivers: the clause is assumed per receiver (a.v > a.k and b.v > b.k proved), not a.v > b.k, and false warns. */
+    @Test(timeout = 120000)
+    public void testSuchThatTwoReceivers() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class F {
+                        //@ public model int v;
+                        public int k; //@ in v;
+                        //@ public represents v \\such_that v > k;
+                    }
+                    public void m(F a, F b) { //@ assume a != null && b != null && a != b;
+                        //@ check a.v > a.k;
+                        //@ check b.v > b.k;
+                        //@ check a.v > b.k;
+                        //@ check false;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:12: verify: The prover cannot establish an assertion (Assert) in method m",13
+                ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** A read under \old in a postcondition sees the clause: \old(f.v) > 0 is proved, \old(f.v) < 0 and false are not. */
+    @Test(timeout = 120000)
+    public void testSuchThatReadUnderOld() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static final class F {
+                        //@ public model int v;
+                        //@ public represents v \\such_that v > 0;
+                    }
+                    //@ requires f != null;
+                    //@ ensures \\old(f.v) > 0;
+                    public void m(F f) { }
+                    //@ requires f != null;
+                    //@ ensures \\old(f.v) < 0;
+                    public void n(F f) { }
+                    //@ requires f != null;
+                    //@ ensures false;
+                    public void p(F f) { }
+                }
+                """
+                ,"/tt/TestJava.java:12: verify: The prover cannot establish an assertion (Postcondition: /tt/TestJava.java:11:) in method n",17
+                ,"/tt/TestJava.java:11: verify: Associated declaration: /tt/TestJava.java:12:",9
+                ,"/tt/TestJava.java:15: verify: The prover cannot establish an assertion (Postcondition: /tt/TestJava.java:14:) in method p",17
+                ,"/tt/TestJava.java:14: verify: Associated declaration: /tt/TestJava.java:15:",9
+                );
+    }
 }

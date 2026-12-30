@@ -36,7 +36,7 @@ public class escObjectMethods extends EscBase {
         helpEsc("tt.TestJava",
                 """
                 package tt;
-                public class TestJava {
+                public final class TestJava {
                     int a; //@ in modelString;
                     //@ private represents modelString = ("" + a).chars;
                     @Override
@@ -53,7 +53,7 @@ public class escObjectMethods extends EscBase {
         helpEsc("tt.TestJava",
                 """
                 package tt;
-                public class TestJava {
+                public final class TestJava {
                     int a, b;
                     //@ public represents toStringModeled = false;
 
@@ -139,6 +139,23 @@ public class escObjectMethods extends EscBase {
         helpEsc("tt.TestJava",
                 """
                 package tt;
+                public final class TestJava {
+                    public int x; //@ in theHashCode;
+                    //@ private represents theHashCode = x;
+                    @Override
+                    public int hashCode() { return x; }
+                }
+                """
+                );
+    }
+
+    /** A non-final class's own represents clause for theHashCode is not assumed for `this` (a subclass may represent it differently), so the inherited postcondition is not established */
+    @Test
+    public void testHashCodeRepresentsNonFinal() {
+        main.addOptions("--check-feasibility=exit");
+        helpEsc("tt.TestJava",
+                """
+                package tt;
                 public class TestJava {
                     public int x; //@ in theHashCode;
                     //@ private represents theHashCode = x;
@@ -146,6 +163,8 @@ public class escObjectMethods extends EscBase {
                     public int hashCode() { return x; }
                 }
                 """
+                ,"/tt/TestJava.java:6: verify: The prover cannot establish an assertion (Postcondition: $SPECS/java/lang/Object.jml:81:) in method hashCode",29
+                ,"$SPECS/java/lang/Object.jml:81: verify: Associated declaration: /tt/TestJava.java:6:",13
                 );
     }
 }
