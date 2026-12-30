@@ -25,7 +25,7 @@ public class Test {
 		//@ model public non_null String toString();
 	}
 	
-	static public class BB extends B {
+	static public final class BB extends B {
 		//@ represents modelString = "a";
 		
 		@Override

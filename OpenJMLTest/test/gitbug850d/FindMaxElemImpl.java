@@ -2,7 +2,7 @@
 // It has to be renamed because we currently cannot write 'in super.maxIndex' or 'represents super.maxIndex = maxIndex'
 // The problem of the super. syntax is addressed in gitbug850b
 
-public abstract class FindMaxElemImpl extends FindMaxElem
+public final class FindMaxElemImpl extends FindMaxElem
   {
      private /*@ spec_public @*/ int maxIndex; //@ in maxIndexq;
      //@ represents maxIndexq = maxIndex;

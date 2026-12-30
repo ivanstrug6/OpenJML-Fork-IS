@@ -1,4 +1,4 @@
-public class Test {
+public final class Test {
     private int count;  //@ in NNNN;
     private int count3;  //@ in NNNN3;
 	//@ spec_public

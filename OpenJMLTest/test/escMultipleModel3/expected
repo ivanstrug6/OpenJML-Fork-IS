@@ -32,9 +32,13 @@ test/escMultipleModel3/MultipleModel.java:19: verify: Associated declaration: te
                               ^
 Completed proof of Child1.add(int) with prover !!!! - with warnings
 Starting proof of Child1.toInt() with prover !!!!
-Feasibility check - end of preconditions : OK
-Feasibility check - at program exit : OK
-Completed proof of Child1.toInt() with prover !!!! - no warnings
+test/escMultipleModel3/MultipleModel.java:45: verify: The prover cannot establish an assertion (Postcondition: test/escMultipleModel3/MultipleModel.java:22:) in method toInt
+      return value1;
+      ^
+test/escMultipleModel3/MultipleModel.java:22: verify: Associated declaration: test/escMultipleModel3/MultipleModel.java:45:
+   //@ public normal_behavior ensures \result == _base; pure
+                              ^
+Completed proof of Child1.toInt() with prover !!!! - with warnings
 Completed proving methods in Child1
 Proving methods in Child2
 Starting proof of Child2.Child2(int) with prover !!!!
@@ -50,8 +54,12 @@ test/escMultipleModel3/MultipleModel.java:19: verify: Associated declaration: te
                               ^
 Completed proof of Child2.add(int) with prover !!!! - with warnings
 Starting proof of Child2.toInt() with prover !!!!
-Feasibility check - end of preconditions : OK
-Feasibility check - at program exit : OK
-Completed proof of Child2.toInt() with prover !!!! - no warnings
+test/escMultipleModel3/MultipleModel.java:67: verify: The prover cannot establish an assertion (Postcondition: test/escMultipleModel3/MultipleModel.java:22:) in method toInt
+      return value2;
+      ^
+test/escMultipleModel3/MultipleModel.java:22: verify: Associated declaration: test/escMultipleModel3/MultipleModel.java:67:
+   //@ public normal_behavior ensures \result == _base; pure
+                              ^
+Completed proof of Child2.toInt() with prover !!!! - with warnings
 Completed proving methods in Child2
-6 verification failures
+10 verification failures

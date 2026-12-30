@@ -8,7 +8,7 @@ interface Counter {
     void increment();
 }
 
-class CounterImpl implements Counter {
+final class CounterImpl implements Counter {
     //@ spec_public
     private int internalCounter = 0; //@ in counter;
 

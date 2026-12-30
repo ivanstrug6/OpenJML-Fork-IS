@@ -1,5 +1,5 @@
 
-public class EscModelFields {
+public final class EscModelFields {
 
     private int rep; //@ in value;
     

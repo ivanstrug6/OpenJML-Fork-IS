@@ -21,7 +21,7 @@ abstract public class MultipleModel {
 
 //@ non_null_by_default
 @org.jmlspecs.annotation.CodeBigintMath @org.jmlspecs.annotation.SpecBigintMath
-class Child1 extends MultipleModel {
+final class Child1 extends MultipleModel {
 
    public int value1; //@ in _base;
    //@ public represents _base = value1;
@@ -44,7 +44,7 @@ class Child1 extends MultipleModel {
 
 //@ non_null_by_default
 @org.jmlspecs.annotation.CodeBigintMath @org.jmlspecs.annotation.SpecBigintMath
-class Child2 extends MultipleModel {
+final class Child2 extends MultipleModel {
    public int value2; //@ in _base;
    //@ public represents _base = value2;
 

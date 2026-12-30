@@ -22,7 +22,7 @@ public class SeqConditional<E> {
 }
 
 // The same in a represents clause, as in the original report (#963)
-class Queue<E> {
+final class Queue<E> {
     //@ public model \seq<E> q;
     /*@ spec_public nullable */ E first, second; //@ in q;
     /*@ spec_public */ boolean two; //@ in q;

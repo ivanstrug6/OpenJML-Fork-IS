@@ -1,5 +1,5 @@
 //-RAC@ immutable
-public /*@ pure @*/ class DoubleProblem {
+public /*@ pure @*/ final class DoubleProblem {
 
     /** The double that is the abstract value of this object.
      */

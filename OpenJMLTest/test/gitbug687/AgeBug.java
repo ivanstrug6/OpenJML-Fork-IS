@@ -1,4 +1,4 @@
-public class AgeBug implements Date { 
+public final class AgeBug implements Date { 
 
    private int _year; //@ in year;
    private int _month; //@ in month;

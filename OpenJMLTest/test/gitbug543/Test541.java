@@ -1,5 +1,5 @@
 //@ non_null_by_default
-public class Test541 implements I541 {
+public final class Test541 implements I541 {
  
     public int[] buf = new int[10]; //@ in buffer;
     //@ public represents buffer = buf;
