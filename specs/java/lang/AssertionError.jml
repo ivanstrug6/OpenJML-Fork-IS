@@ -14,12 +14,14 @@ public class AssertionError extends java.lang.Error {
     //@ public normal_behavior
     //@   requires detailMessage instanceof String;
     //-RAC@   ensures standardThrowable((String)detailMessage);
-    //@ also public normal_behavior
+    //@ also public behavior
     //@   requires !(detailMessage instanceof String) && !(detailMessage instanceof Throwable);
     //-RAC@   ensures standardThrowableUnspecifiedMessage();
-    //@ also public normal_behavior
+    //@   signals_only RuntimeException; // FinModel ISSUE-3550: String.valueOf(detailMessage) calls detailMessage.toString(), which may throw
+    //@ also public behavior
     //@   requires detailMessage instanceof Throwable;
     //-RAC@   ensures standardThrowableUnspecifiedMessage((Throwable)detailMessage);
+    //@   signals_only RuntimeException; // FinModel ISSUE-3550: String.valueOf(detailMessage) calls detailMessage.toString(), which may throw
     /*@ pure */ public AssertionError(java.lang.Object detailMessage);
 
     //@ public normal_behavior

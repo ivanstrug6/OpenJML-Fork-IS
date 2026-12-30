@@ -110,8 +110,8 @@ public class Throwable extends Object implements java.io.Serializable
       //@ public normal_behavior
       //@   requires true;
       //-RAC@   ensures \result <==> (c == null ? _message == null : (_message != null 
-      //-RAC@                                   //-RAC@ && _message.chars == c.modelString
-      //-RAC@                                   ));
+      //-RAC@                                   //-RAC@ && (c.toStringModeled ==> _message.chars == c.modelString)
+      //-RAC@                                   )); // FinModel ISSUE-3550: _message is c.toString(), which equals c.modelString only when c's toString is modeled
        //@ public spec_pure helper model boolean initMessage(nullable Throwable c);
 
     //@ public normal_behavior
