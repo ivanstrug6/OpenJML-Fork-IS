@@ -4237,6 +4237,61 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		}
 	}
 
+	/** Returns the condition under which a clause that 'receiver' reaches through its static type holds for
+	 * 'receiver'. The clause (a represents clause, or a spec case marked code) is stated for the classes in
+	 * 'classes', and any other subclass of 'staticType' may replace it, so it holds only when the exact class of
+	 * 'receiver' is one of 'classes'. Each test is an exact-class equality, never a subtype test, so a class the
+	 * prover has not seen cannot satisfy it and no closed-world assumption is needed. The test compares Java
+	 * (erased) classes, as the fact assumed at object creation does, so that an object created as G<String> matches
+	 * the class G. The result is true when there is no receiver or when 'staticType' cannot be subclassed, and false
+	 * when 'classes' is empty.
+	 */
+	protected JCExpression exactClassGuard(DiagnosticPosition pos, /*@ nullable */ JCExpression receiver, Type staticType,
+			java.util.List<ClassSymbol> classes) {
+		if (receiver == null || cannotBeSubclassed(staticType)) return treeutils.trueLit;
+		JCExpression guard = null;
+		for (ClassSymbol c : classes) {
+			JmlMethodInvocation receiverClass = M.at(pos).JmlMethodInvocation(typeofKind, copy(receiver));
+			receiverClass.javaType = true;
+			receiverClass.type = TYPE;
+			JmlMethodInvocation clauseClass = M.at(pos).JmlMethodInvocation(typelcKind,
+					treeutils.makeType(pos, types.erasure(c.type)));
+			clauseClass.javaType = true;
+			clauseClass.type = TYPE;
+			clauseClass.kind = typelcKind;
+			JCExpression eq = treeutils.makeEqObject(pos, receiverClass, clauseClass);
+			guard = guard == null ? eq : treeutils.makeOr(pos, guard, eq);
+		}
+		return guard == null ? treeutils.falseLit : guard;
+	}
+
+	/** Returns true when every value of static type 'type' has a class that reaches exactly the clauses 'type'
+	 * reaches: the type is final, or anonymous (it cannot be subclassed in source, though javac does not mark it
+	 * final), or an array type (array classes are final and declare no members of their own). An enum or record
+	 * counts only if its symbol is marked final.
+	 */
+	protected boolean cannotBeSubclassed(Type type) {
+		if (type.getTag() == TypeTag.ARRAY) return true;
+		TypeSymbol tsym = type.tsym;
+		if (!(tsym instanceof ClassSymbol)) return false;
+		return (tsym.flags() & Flags.FINAL) != 0 || tsym.isAnonymous();
+	}
+
+	/** Returns the non-interface classes from 'staticType' up its superclass chain to 'declaringClass' (included when
+	 * it is a class). When javac binds a call through 'staticType' to a method of 'declaringClass', none of these
+	 * classes declares an overriding method, so each of them, as an exact class, runs that method.
+	 */
+	protected java.util.List<ClassSymbol> classesRunningMethodOf(Type staticType, Symbol declaringClass) {
+		java.util.List<ClassSymbol> classes = new ArrayList<>();
+		Type t = types.erasure(staticType);
+		while (t != null && t.tsym instanceof ClassSymbol c) {
+			if (!c.isInterface()) classes.add(c);
+			if (c == declaringClass) break;
+			t = c.getSuperclass();
+		}
+		return classes;
+	}
+
 	public void addRepresentsAxioms(TypeSymbol clsym, Symbol varsym, JCTree that, JCExpression translatedSelector) {
         var check = pushBlock();
 		addStat(comment(that, "Add represents translations for " + varsym + " " + currentEnv.stateLabel + " " + that, null));
@@ -4314,9 +4369,15 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				}
 				java.util.List<Type> p = parents(basetype, false);
 				ListIterator<Type> iter = p.listIterator(p.size());
+				// The classes walked from the static type up to the one whose clause is chosen. None of them
+				// but the last has a clause of its own, so as exact classes they are the ones the chosen
+				// clause holds for; any other subclass of the static type may represent the field differently.
+				java.util.List<ClassSymbol> classesWalked = new ArrayList<>();
+				JCExpression receiver = utils.isJMLStatic(varsym) ? null : translatedSelector;
 				while (iter.hasPrevious()) {
 					TypeSymbol ty = iter.previous().tsym;
 					if (!(ty instanceof ClassSymbol)) continue; // FIXME - could be a TypeVariable
+					if (!ty.isInterface()) classesWalked.add((ClassSymbol) ty);
 					TypeSpecs tspecs = specs.getAttrSpecs((ClassSymbol) ty);
 					for (JmlTypeClause tc : tspecs.clauses) {
 						if (tc.clauseType == representsClause) {
@@ -4326,8 +4387,9 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 								if (((JCIdent) rep.ident).sym != varsym)
 									continue;
                                 JCExpression copy = copy(rep.expression);
+								JCExpression exactClass = exactClassGuard(that, receiver, basetype, classesWalked);
 								if (rep.suchThat) {
-									addAssume(that, Label.IMPLICIT_ASSUME, copy);
+									addAssume(that, Label.IMPLICIT_ASSUME, treeutils.makeImpliesSimp(that, exactClass, copy));
 									result = eresult = treeutils.makeSelect(that.pos, translatedSelector, varsym);
 
 								} else {
@@ -4363,6 +4425,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
                                         //System.out.println("CONVERTED ASSUMPTION " + e);
 										// FIXME - should not issue this when in a qiuantified expression
 										// FIXME - whjy is splitEAxpressions false?
+										e = treeutils.makeImpliesSimp(that, exactClass, e);
 										addAssume(that, Label.IMPLICIT_ASSUME, e); // FIXME - use a label aboiut
 																					// REPRESENTS?
 										result = eresult = sel;
@@ -11357,6 +11420,8 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		boolean isSuperCall = false;
 		// Set to true later if the callee is a this(...) call
 		boolean isThisCall = false;
+		// Set to true later if the callee is a super.m(...) call, which is bound statically, not by the receiver's class
+		boolean isSuperReceiver = false;
 
 		/* @ nullable */
 		JCVariableDecl exceptionDeclCall = translatingJML && esc ? null
@@ -11474,6 +11539,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 				        convertedReceiver = currentEnv.currentReceiver;
 				        receiverType = currentEnv.currentReceiver.type;
 				    } else {
+				        isSuperReceiver = true;
 				        //System.out.println("FA SUPER " + rac + " " + translatingJML + " " + that + " " + currentEnv.currentReceiver + " " + currentEnv.enclosingClauseKind);
 				        if (!translatingJML) {
 				            receiverType = fa.selected.type;
@@ -13636,6 +13702,18 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 						if (treeutils.isFalseLit(pre))
 							continue; // Don't bother with postconditions if corresponding precondition is explicitly
 										// false
+						// A spec case marked code holds only for the classes that run the code of the method it
+						// belongs to: a call through the receiver's static type reaches a class that overrides the
+						// method only if the receiver's exact class is outside the classes that inherit it unchanged.
+						// So its postconditions are assumed only for those exact classes. Its precondition check stays
+						// unconditional, which asks no more of the caller than before. Its frame stays as is: a havoc only
+						// forgets values and assumes nothing, so applying it whatever the receiver's class adds no fact.
+						JCExpression exactClass = treeutils.trueLit;
+						if (esc && cs.code && !isSuperReceiver && !calleeIsConstructor && newThisExpr != null
+								&& !utils.isJMLStatic(calleeMethodSym)) {
+							exactClass = exactClassGuard(that, newThisExpr, receiverType,
+									classesRunningMethodOf(receiverType, calleeMethodSym.owner));
+						}
 						condition = pre; // FIXME - is this right? what about the havoc statement?
 						ListBuffer<JCStatement> ensuresStats = new ListBuffer<JCStatement>();
 						ListBuffer<JCStatement> exsuresStats = new ListBuffer<JCStatement>();
@@ -13810,14 +13888,18 @@ public class JmlAssertionAdder extends JmlTreeScanner {
                         currentStatements = ensuresStats;
                         popArithMode();
 
+						// The postconditions of this case are assumed when its precondition holds (the test is left
+						// out when it cannot fail) and the receiver's exact class is one that runs this case
+						boolean preNeedsNoTest = (numCases == 1 && !rac) || treeutils.isTrueLit(pre);
 						if (!ensuresStats.isEmpty()) {
 							JCBlock ensuresBlock = M.at(cs.pos + 1).Block(0, ensuresStats.toList());
 							// The +1 is so that the position of this if statement
 							// and hence the names of the BRANCHT and BRANCHE variables
 							// is different from the if prior to the apply // FIXME - review if this is
 							// still needed
-							JCStatement st = (numCases == 1 && !rac) || treeutils.isTrueLit(pre) ? ensuresBlock
-									: M.at(cs.pos + 1).If(pre, ensuresBlock, null);
+							JCExpression when = preNeedsNoTest ? exactClass : treeutils.makeAndSimp(cs, pre, exactClass);
+							JCStatement st = treeutils.isTrueLit(when) ? ensuresBlock
+									: M.at(cs.pos + 1).If(when, ensuresBlock, null);
 							JCBlock bl = M.at(cs.pos + 1).Block(0, List.<JCStatement>of(st));
 							ensuresStatsOuter.add(wrapRuntimeException(cs, bl,
 									"JML undefined precondition while checking postconditions - exception thrown",
@@ -13830,9 +13912,10 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 							// is different from the if prior to the apply // FIXME - review if this is
 							// still needed
 							// FIXME - don't think pre should be null
-							JCStatement st = ((numCases == 1 && !rac) || pre == null || treeutils.isTrueLit(pre))
-									? exsuresBlock
-									: M.at(cs.pos + 1).If(pre, exsuresBlock, null);
+							JCExpression when = preNeedsNoTest || pre == null ? copy(exactClass)
+									: treeutils.makeAndSimp(cs, pre, copy(exactClass));
+							JCStatement st = treeutils.isTrueLit(when) ? exsuresBlock
+									: M.at(cs.pos + 1).If(when, exsuresBlock, null);
 							JCBlock bl = M.at(cs.pos + 1).Block(0, List.<JCStatement>of(st));
 							exsuresStatsOuter.add(wrapRuntimeException(cs, bl,
 									"JML undefined precondition while checking exceptional postconditions - exception thrown",
@@ -26505,6 +26588,14 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					// FIXME - will need to add OLD and FORALL clauses in here
 					//if (cs.code && mpsym.owner != msym.owner) continue;
 
+					// A spec case marked code holds only for the exact classes that run the code of msym (see the
+					// same guard on the postconditions assumed at a call). The receiver of the axiom ranges over
+					// the instances of classType, so whether the guard is needed is decided by classType.
+					JCExpression exactClass = treeutils.trueLit;
+					if (esc && cs.code && qthisid != null) {
+						exactClass = exactClassGuard(cs, qthisid, classType, classesRunningMethodOf(receiverType, msym.owner));
+					}
+
 //	                JCExpression recvSaved = currentEnv.currentReceiver;
 //                    if (recvSaved == null && !msym.isStatic()) currentEnv.currentReceiver = explicitThisId;
 	                JCExpression invsc = convertNoSplit(invs);
@@ -26594,6 +26685,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 									continue;
 								}
 								elseExpression = treeutils.makeBitOr(cs.pos, elseExpression, pre);
+								e = treeutils.makeImpliesSimp(e, copy(exactClass), e);
 								if (newDeclsList.isEmpty()) {
 									e = treeutils.makeImplies(e, copy(pre), e);
 								} else {
