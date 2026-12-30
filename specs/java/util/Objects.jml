@@ -25,12 +25,12 @@ public final class Objects {
   public static int hash(Object... values);
   
   //@ public normal_behavior
-  //@   //-RAC@ ensures o == null ? \result.chars == "null".chars : (o.toStringModeled ==> \result.chars == o.modelString); // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
+  //@   //-RAC@ ensures o == null ==> \result.chars == "null".chars; ensures o != null && o.toStringModeled ==> \result.chars == o.modelString; // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
   //@ pure
   public static String toString(/*@ nullable */Object o);
   
   //@ public normal_behavior
-  //@   //-RAC@ ensures o == null ? \result.chars == nullDefault.chars : (o.toStringModeled ==> \result.chars == o.modelString); // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
+  //@   //-RAC@ ensures o == null ==> \result.chars == nullDefault.chars; ensures o != null && o.toStringModeled ==> \result.chars == o.modelString; // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
   //@ pure
   public static /*@ nullable */ String toString(/*@ nullable */Object o, /*@ nullable */String nullDefault);
 
