@@ -4,8 +4,9 @@ package java.util;
 public non-sealed class IllegalFormatCodePointException extends IllegalFormatException {
 
     //-RAC@ public model int _codePoint;
-    private int c; //-RAC@ in _codePoint;
+    private /*@ spec_public */ int c; //-RAC@ in _codePoint;
     //-RAC@ private represents _codePoint = c;
+    //-RAC@ public invariant _codePoint == c;
 
     //@ public normal_behavior
     //-RAC@   ensures standardThrowableUnspecifiedMessage();

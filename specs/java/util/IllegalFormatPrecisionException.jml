@@ -4,8 +4,9 @@ package java.util;
 public non-sealed class IllegalFormatPrecisionException extends IllegalFormatException {
 
     //-RAC@ public model int _precision;
-    private int p; //-RAC@ in _precision;
+    private /*@ spec_public */ int p; //-RAC@ in _precision;
     //-RAC@ private represents _precision = p;
+    //-RAC@ public invariant _precision == p;
 
     //@ public normal_behavior
     //-RAC@   ensures standardThrowableUnspecifiedMessage();

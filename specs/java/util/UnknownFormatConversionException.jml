@@ -4,8 +4,9 @@ package java.util;
 public non-sealed class UnknownFormatConversionException extends IllegalFormatException {
 
     //-RAC@ public model non_null String _conversion;
-    private /*@ non_null */ String s; //-RAC@ in _conversion;
+    private /*@ spec_public non_null */ String s; //-RAC@ in _conversion;
     //-RAC@ private represents _conversion = s;
+    //-RAC@ public invariant _conversion == s;
 
     //@ public normal_behavior
     //@   requires s != null;

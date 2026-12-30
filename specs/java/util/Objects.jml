@@ -30,7 +30,7 @@ public final class Objects {
   public static String toString(/*@ nullable */Object o);
   
   //@ public normal_behavior
-  //@   //-RAC@ ensures o == null ==> \result.chars == nullDefault.chars; ensures o != null && o.toStringModeled ==> \result.chars == o.modelString; // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
+  //@   //-RAC@ ensures o == null ==> \result == nullDefault; ensures o != null ==> \result != null; ensures o != null && o.toStringModeled ==> \result.chars == o.modelString; // FinModel ISSUE-3550: o.toString() equals o.modelString only when o's toString is modeled
   //@ pure
   public static /*@ nullable */ String toString(/*@ nullable */Object o, /*@ nullable */String nullDefault);
 

@@ -5,10 +5,12 @@ public non-sealed class FormatFlagsConversionMismatchException extends IllegalFo
 
     //-RAC@ public model non_null String _flags;
     //-RAC@ public model char _conversion;
-    private /*@ non_null */ String f; //-RAC@ in _flags;
-    private char c; //-RAC@ in _conversion;
+    private /*@ spec_public non_null */ String f; //-RAC@ in _flags;
+    private /*@ spec_public */ char c; //-RAC@ in _conversion;
     //-RAC@ private represents _flags = f;
+    //-RAC@ public invariant _flags == f;
     //-RAC@ private represents _conversion = c;
+    //-RAC@ public invariant _conversion == c;
 
     //@ public normal_behavior
     //@   requires f != null;

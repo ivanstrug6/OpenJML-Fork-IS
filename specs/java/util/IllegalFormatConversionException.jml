@@ -5,10 +5,12 @@ public non-sealed class IllegalFormatConversionException extends IllegalFormatEx
 
     //-RAC@ public model char _conversion;
     //-RAC@ public model non_null Class _argumentClass;
-    private char c; //-RAC@ in _conversion;
-    private /*@ non_null */ Class<?> arg; //-RAC@ in _argumentClass;
+    private /*@ spec_public */ char c; //-RAC@ in _conversion;
+    private /*@ spec_public non_null */ Class<?> arg; //-RAC@ in _argumentClass;
     //-RAC@ private represents _conversion = c;
+    //-RAC@ public invariant _conversion == c;
     //-RAC@ private represents _argumentClass = arg;
+    //-RAC@ public invariant _argumentClass == arg;
 
     //@ public normal_behavior
     //@   requires arg != null;

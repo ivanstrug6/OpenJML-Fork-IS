@@ -4,8 +4,9 @@ package java.util;
 public class IllformedLocaleException extends RuntimeException {
 
     //-RAC@ public model int _errorIndex;
-    private int _errIdx; //-RAC@ in _errorIndex;
+    private /*@ spec_public */ int _errIdx; //-RAC@ in _errorIndex;
     //-RAC@ private represents _errorIndex = _errIdx;
+    //-RAC@ public invariant _errorIndex == _errIdx;
 
     //@ public normal_behavior
     //-RAC@   ensures standardThrowable();
