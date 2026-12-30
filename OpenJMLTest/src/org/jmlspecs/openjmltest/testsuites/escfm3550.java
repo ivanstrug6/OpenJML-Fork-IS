@@ -115,6 +115,128 @@ public class escfm3550 extends EscBase {
                 );
     }
 
+    /** Objects.toString(Object) equals the argument's modelString only when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testObjectsToStringOptOut() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                import java.util.Objects;
+                public class TestJava {
+                    static class E {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E();
+                        //@ check Objects.toString(e).chars == e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** Objects.toString(Object, String) equals the argument's modelString only when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testObjectsToStringDefaultOptOut() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                import java.util.Objects;
+                public class TestJava {
+                    static class E {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E();
+                        //@ check Objects.toString(e, "d").chars == e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** PrintStream.print(Object) appends the argument's modelString to the output only when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testPrintStreamPrintOptOut() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m(java.io.PrintStream ps) {
+                        E e = new E();
+                        //@ ghost \\string before = ps.outputText;
+                        ps.print((Object) e);
+                        //@ check ps.outputText == before + e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** PrintStream.println(Object) appends the argument's modelString and a line end only when the argument's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testPrintStreamPrintlnOptOut() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m(java.io.PrintStream ps) {
+                        E e = new E();
+                        //@ ghost \\string before = ps.outputText;
+                        ps.println((Object) e);
+                        //@ check ps.outputText == before + e.modelString + CharSequence.eol.chars;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** Control: Objects.toString(Object) does not equal the modelString of a different object. */
+    @Test(timeout = 120000)
+    public void testObjectsToStringOtherObjectControl() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                import java.util.Objects;
+                public class TestJava {
+                    static class E {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E() {}
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E(); E e2 = new E();
+                        //@ check Objects.toString(e).chars == e2.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
     /** Control: a Throwable's message is not equal to the modelString of a different object. */
     @Test(timeout = 120000)
     public void testThrowableMessageOtherObjectControl() {
