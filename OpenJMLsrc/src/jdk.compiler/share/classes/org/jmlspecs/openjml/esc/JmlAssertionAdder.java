@@ -4389,7 +4389,15 @@ public class JmlAssertionAdder extends JmlTreeScanner {
                                 JCExpression copy = copy(rep.expression);
 								JCExpression exactClass = exactClassGuard(that, receiver, basetype, classesWalked);
 								if (rep.suchThat) {
-									addAssume(that, Label.IMPLICIT_ASSUME, treeutils.makeImpliesSimp(that, exactClass, copy));
+									// translate against the receiver being read, as the functional branch does
+									JCExpression prev = currentEnv.currentReceiver;
+									currentEnv.currentReceiver = translatedSelector;
+									try {
+										JCExpression translated = convertExpr(copy);
+										addAssume(that, Label.IMPLICIT_ASSUME, treeutils.makeImpliesSimp(that, exactClass, translated));
+									} finally {
+										currentEnv.currentReceiver = prev;
+									}
 									result = eresult = treeutils.makeSelect(that.pos, translatedSelector, varsym);
 
 								} else {
