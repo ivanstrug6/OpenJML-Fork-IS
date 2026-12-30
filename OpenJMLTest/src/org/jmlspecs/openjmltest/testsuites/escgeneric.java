@@ -50,6 +50,48 @@ public class escgeneric extends EscBase {
                 ,"/tt/TestJava.java:11: verify: Precondition conjunct is false: \\type(E) != \\type(Integer)",25
                 );
     }
+
+    /** Patch V (ISSUE-3052): at a constructor call the class's own type variables are the call's type arguments, so a precondition on \\type of them is proved when it holds and refuted when it does not. */
+    @Test
+    public void testGenericCtorTypeVarBinding() {
+        helpEsc("tt.TestJava",
+                """
+                package tt;
+                public class TestJava {
+                  public void okObject(Object o) {
+                    Object oo = new TestG<Object>(o);
+                  }
+                  public void okString(String s) {
+                    Object oo = new TestS<String>(s);
+                  }
+                  public void okTwo(Object o, String s) {
+                    Object oo = new TestKV<Object,String>(o, s);
+                  }
+                  public void badInteger(Integer i) {
+                    Object oo = new TestG<Integer>(i);
+                  }
+                }
+                class TestG<E> {
+                  //@ requires \\type(E) == \\type(Object) ;
+                  //@ pure
+                  public TestG(E i) {}
+                }
+                class TestS<E> {
+                  //@ requires \\type(E) == \\type(String) ;
+                  //@ pure
+                  public TestS(E i) {}
+                }
+                class TestKV<K,V> {
+                  //@ requires \\type(K) == \\type(Object) && \\type(V) == \\type(String) ;
+                  //@ pure
+                  public TestKV(K k, V v) {}
+                }
+                """
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Precondition: /tt/TestJava.java:19:) in method badInteger",17
+                ,"/tt/TestJava.java:19: verify: Associated declaration: /tt/TestJava.java:13:",10
+                ,"/tt/TestJava.java:17: verify: Precondition conjunct is false: \\type(E) == \\type(Object)",25
+                );
+    }
     
     /** Tests that we can reason about the result of \\typeof */
     @Test
