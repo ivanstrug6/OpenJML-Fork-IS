@@ -1,0 +1,143 @@
+package org.jmlspecs.openjmltest.testsuites;
+
+import java.util.Collection;
+
+import org.jmlspecs.openjmltest.EscBase;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
+import org.openjml.runners.ParameterizedWithNames;
+
+/** FinModel ISSUE-3550: the prover proves nothing that depends on Object.toString() returning
+ *  modelString or on it not throwing. The tests whose result is a warning must warn; the two
+ *  controls are not vacuous because the same source with a different claim warns on every build. */
+@org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
+@RunWith(ParameterizedWithNames.class)
+public class escfm3550 extends EscBase {
+
+    /** new AssertionError(Object) may throw when the argument's toString() throws, so the catch is reachable. */
+    @Test(timeout = 120000)
+    public void testAssertionErrorObjectThrowingToString() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class T {
+                        @Override
+                        public String toString() { throw new RuntimeException(); }
+                    }
+                    public void m() {
+                        try {
+                            AssertionError a = new AssertionError((Object) new T());
+                        } catch (RuntimeException ex) {
+                            //@ check false;
+                        }
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:5: verify: The prover cannot establish an assertion (ExceptionalPostcondition: $SPECS/java/lang/Object.jml:209:) in method toString",36
+                ,"$SPECS/java/lang/Object.jml:209: verify: Associated declaration: /tt/TestJava.java:5:",22
+                );
+    }
+
+    /** A Throwable built with a cause has the cause's modelString as its message only when the cause's toString() is modeled. */
+    @Test(timeout = 120000)
+    public void testThrowableMessageToStringDiffers() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E extends RuntimeException {
+                        //@ public represents modelString = "x".chars;
+                        public E(String m) { super(m); }
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E("m");
+                        Throwable t = new Throwable(e);
+                        String s = t.getMessage();
+                        //@ check s != null && s.chars == e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:7: verify: The prover cannot establish an assertion (Postcondition: $SPECS/java/lang/Object.jml:210:) in method toString",36
+                ,"$SPECS/java/lang/Object.jml:210: verify: Associated declaration: /tt/TestJava.java:7:",11
+                );
+    }
+
+    /** A cause whose class opts out of toString modeling (toStringModeled = false) gives its Throwable no message equal to modelString. */
+    @Test(timeout = 120000)
+    public void testThrowableMessageOptOut() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E extends RuntimeException {
+                        //@ public represents toStringModeled = false;
+                        //@ public represents modelString = "x".chars;
+                        public E(String m) { super(m); }
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E("m");
+                        Throwable t = new Throwable(e);
+                        String s = t.getMessage();
+                        //@ check s != null && s.chars == e.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:14: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+
+    /** Control: String.valueOf(Object) may throw when toString() throws, so the catch is reachable. */
+    @Test(timeout = 120000)
+    public void testValueOfThrowingToStringControl() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class T {
+                        @Override
+                        public String toString() { throw new RuntimeException(); }
+                    }
+                    public void m() {
+                        try {
+                            String s = String.valueOf((Object) new T());
+                        } catch (RuntimeException ex) {
+                            //@ check false;
+                        }
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:11: verify: The prover cannot establish an assertion (Assert) in method m",17
+                ,"/tt/TestJava.java:5: verify: The prover cannot establish an assertion (ExceptionalPostcondition: $SPECS/java/lang/Object.jml:209:) in method toString",36
+                ,"$SPECS/java/lang/Object.jml:209: verify: Associated declaration: /tt/TestJava.java:5:",22
+                );
+    }
+
+    /** Control: a Throwable's message is not equal to the modelString of a different object. */
+    @Test(timeout = 120000)
+    public void testThrowableMessageOtherObjectControl() {
+        helpEsc("tt.TestJava", """
+                package tt;
+                public class TestJava {
+                    static class E extends RuntimeException {
+                        //@ public represents modelString = "x".chars;
+                        public E(String m) { super(m); }
+                        @Override
+                        public String toString() { return "y"; }
+                    }
+                    public void m() {
+                        E e = new E("m");
+                        E e2 = new E("m"); Throwable t = new Throwable(e);
+                        String s = t.getMessage();
+                        //@ check s != null && s.chars == e2.modelString;
+                    }
+                }
+                """
+                ,"/tt/TestJava.java:7: verify: The prover cannot establish an assertion (Postcondition: $SPECS/java/lang/Object.jml:210:) in method toString",36
+                ,"$SPECS/java/lang/Object.jml:210: verify: Associated declaration: /tt/TestJava.java:7:",11
+                ,"/tt/TestJava.java:13: verify: The prover cannot establish an assertion (Assert) in method m",13
+                );
+    }
+}
