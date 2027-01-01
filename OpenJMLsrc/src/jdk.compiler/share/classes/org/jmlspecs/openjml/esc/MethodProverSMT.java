@@ -439,17 +439,12 @@ public class MethodProverSMT {
         boolean usePushPop = true; // FIXME - false is not working yet
         {
             // Starts the solver (and it waits for input)
-            Executed ex;
-            if (prepared != null) {
-                ex = prepared.awaitExecution(); // replays anything logged while the script executed
-                solver = ex.solver;
-            } else {
-                ex = null;
-            }
+            // awaitExecution replays anything logged while the script executed
+            Executed ex = prepared == null ? null : prepared.awaitExecution();
             start = ex != null ? ex.start : new Date();
             //setBenchmark(proverToUse,methodDecl.name.toString(),smt.smtConfig);
             String smtProver = smtSolverName(proverToUse);
-            if (ex == null) solver = SolverStarter.startSolver(smt,smt.smtConfig,smtProver,exec); // FinModel patch U // Argument is the SMT library adapter
+            solver = ex != null ? ex.solver : SolverStarter.startSolver(smt,smt.smtConfig,smtProver,exec); // FinModel patch U // Argument is the SMT library adapter
             // Also covers an adopted prefetched solver: an abort before its adoption could not kill it
             checkAbortedAfterStart(solver);
             if (solver == null) {
@@ -968,7 +963,7 @@ public class MethodProverSMT {
             }
         }
 
-        // Add a listener for errors and start the solver.
+        // Add a listener for errors.
         // The listener is set to use the defaultPrinter for printing
         // SMT abstractions and forwards all informational and error messages
         // to the OpenJML log mechanism
@@ -1049,9 +1044,7 @@ public class MethodProverSMT {
     			    fw.write("; Proof attempt for " + utils.qualifiedMethodSig(methodDecl.sym));
     			    String s = sw.toString();
     			    int i = s.lastIndexOf(')');
-    			    fw.write(sw.toString(),1,i-1); // Removes the enclosing parentheses
-    		    } finally {
-    	    	    // auto close of the FileWriter
+    			    fw.write(s,1,i-1); // Removes the enclosing parentheses
     		    }
     	    }
     	} catch (Exception e) {

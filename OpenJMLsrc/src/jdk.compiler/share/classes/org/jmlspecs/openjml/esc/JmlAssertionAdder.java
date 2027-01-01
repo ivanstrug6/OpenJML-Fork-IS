@@ -4258,7 +4258,6 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 					treeutils.makeType(pos, types.erasure(c.type)));
 			clauseClass.javaType = true;
 			clauseClass.type = TYPE;
-			clauseClass.kind = typelcKind;
 			JCExpression eq = treeutils.makeEqObject(pos, receiverClass, clauseClass);
 			guard = guard == null ? eq : treeutils.makeOr(pos, guard, eq);
 		}
@@ -4274,7 +4273,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 		if (type.getTag() == TypeTag.ARRAY) return true;
 		TypeSymbol tsym = type.tsym;
 		if (!(tsym instanceof ClassSymbol)) return false;
-		return (tsym.flags() & Flags.FINAL) != 0 || tsym.isAnonymous();
+		return isFinal(tsym) || tsym.isAnonymous();
 	}
 
 	/** Returns the non-interface classes from 'staticType' up its superclass chain to 'declaringClass' (included when
@@ -4505,7 +4504,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
     // type arguments; the declared t carries the class's own type variables, which are not the
     // instantiation's. Only a class type (including raw and intersection types) has such a supertype.
     private Type actualSupertype(Type actual, Type t) {
-        Type st = (t == null || !actual.hasTag(TypeTag.CLASS)) ? null : types.asSuper(actual, t.tsym);
+        Type st = (t == null || actual == null || !actual.hasTag(TypeTag.CLASS)) ? null : types.asSuper(actual, t.tsym);
         return st == null ? t : st;
     }
 
@@ -26045,7 +26044,7 @@ public class JmlAssertionAdder extends JmlTreeScanner {
 			// FinModel patch V (ISSUE-3052): at a constructor call the class's own type variables denote
 			// the call's type arguments, so the callee's specs are read in the instantiated class type
 			// (a raw call has no type arguments and leaves the type variables unconstrained).
-			methods.add(pair(m, classType == null ? m.owner.type : actualSupertype(classType, m.owner.type)));
+			methods.add(pair(m, actualSupertype(classType, m.owner.type)));
 		} else {
 			// System.out.println(" CHECKING " + classType.tsym + " " +
 			// classType.tsym.getClass() + " " + classType.getClass());

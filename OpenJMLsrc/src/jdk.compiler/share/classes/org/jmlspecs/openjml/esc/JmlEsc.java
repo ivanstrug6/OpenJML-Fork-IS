@@ -180,7 +180,7 @@ public class JmlEsc extends JmlTreeScanner {
 			}
             // FinModel patch T5: first determine, without proving anything, which methods will be proved
             // and in which order, so that their solver sessions can run ahead of time concurrently.
-            int threads = EscPrefetcher.threads(context);
+            int threads = JmlOption.ESC_THREADS.getInt(context);
             if (threads > 1 && EscPrefetcher.allowedByOptions(context, this)) {
                 String proverToUse = pickProver(context);
                 String exec = null;
@@ -432,12 +432,11 @@ public class JmlEsc extends JmlTreeScanner {
         if (p != null) p.shutdown();
     }
 
-    /** FinModel patch T5: the conditions under which doMethod calls the prover (mirrors doMethod) */
+    /** FinModel patch T5: the conditions under which doMethod calls the prover (mirrors doMethod);
+     *  the caller has already made the skip() check */
     protected boolean wouldProve(JmlMethodDecl methodDecl) {
-        boolean isConstructor = methodDecl.sym.isConstructor();
-        boolean doEsc = methodDecl.body != null || !org.jmlspecs.openjml.JmlOption.FEASIBILITY.includes(context, org.jmlspecs.openjml.Strings.feas_none);
-        if (methodDecl.sym.owner == syms.objectType.tsym && isConstructor) doEsc = false;
-        return doEsc;
+        return !(methodDecl.sym.owner == syms.objectType.tsym && methodDecl.sym.isConstructor())
+            && (methodDecl.body != null || !org.jmlspecs.openjml.JmlOption.FEASIBILITY.includes(context, org.jmlspecs.openjml.Strings.feas_none));
     }
     
     /** Do the actual work of proving the method */

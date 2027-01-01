@@ -56,7 +56,6 @@ public class EscPrefetcher {
 
     /** A method whose translation (and possibly solver run) has been done ahead of time */
     public class Prepared {
-        final JmlMethodDecl decl;
         final String splitkey;
         /** output produced during translation, in order; replayed by replayTranslation */
         final List<Runnable> translationEvents = new ArrayList<>();
@@ -70,8 +69,7 @@ public class EscPrefetcher {
         boolean cancelled = false;
         MethodProverSMT.Executed execution;
 
-        Prepared(JmlMethodDecl decl, String splitkey) {
-            this.decl = decl;
+        Prepared(String splitkey) {
             this.splitkey = splitkey;
         }
 
@@ -241,11 +239,6 @@ public class EscPrefetcher {
     final Map<JmlMethodDecl,Prepared> prepared = new IdentityHashMap<>();
     int nextToPrepare = 0;
 
-    /** Returns the number of concurrent solver sessions requested */
-    public static int threads(Context context) {
-        return JmlOption.ESC_THREADS.getInt(context);
-    }
-
     /** Whether the options permit prefetching at all (output must not depend on interleaving) */
     public static boolean allowedByOptions(Context context, JmlEsc jmlesc) {
         Utils utils = Utils.instance(context);
@@ -321,7 +314,7 @@ public class EscPrefetcher {
         JCBlock newblock = translatedMethod.getBody();
         if (newblock == null) return;
 
-        Prepared p = new Prepared(m, splitkey);
+        Prepared p = new Prepared(splitkey);
         p.smtListener = new RecordingSMTListener(p.translationEvents);
         MethodProverSMT mp = new MethodProverSMT(jmlesc);
         Recorder rec = new Recorder(p.translationEvents);
@@ -348,8 +341,6 @@ public class EscPrefetcher {
         for (Prepared p: prepared.values()) p.discard();
         prepared.clear();
         pool.shutdownNow();
-        // Solvers that finished starting after discard() are killed when their process ends;
-        // make sure none is left running.
     }
 
     @SuppressWarnings("unchecked")

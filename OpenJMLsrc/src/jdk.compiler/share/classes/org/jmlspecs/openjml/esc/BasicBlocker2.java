@@ -2426,6 +2426,14 @@ public class BasicBlocker2 extends BasicBlockerParent<BasicProgram.BasicBlock,Ba
     
     // FIXME - what about  AssignOp, NewClass, NewArray
 
+    /** FinModel patch T7: an immutable (name, version) pair; VarMap entries are replaced, never mutated,
+     * so maps can share them when copied. */
+    static final class VarEntry {
+        final /*@Nullable*/ Name name;       // the encoded (single-assignment) name of the symbol
+        final /*@Nullable*/ Long version;    // the single-assignment version of the VarSymbol or TypeSymbol
+        VarEntry(Name name, Long version) { this.name = name; this.version = version; }
+    }
+
     /** This class implements a map from variable (as a Symbol) to a unique name
      * as used in Single-Assignment form. At any given point in the program there is
      * a current mapping from symbols to names, giving the name that holds the value
@@ -2449,14 +2457,6 @@ public class BasicBlocker2 extends BasicBlockerParent<BasicProgram.BasicBlock,Ba
      * been havoced.
      */
     // The class is intentionally not static - so it can use encodedName
-    /** FinModel patch T7: an immutable (name, version) pair; VarMap entries are replaced, never mutated,
-     * so maps can share them when copied. */
-    static final class VarEntry {
-        final /*@Nullable*/ Name name;       // the encoded (single-assignment) name of the symbol
-        final /*@Nullable*/ Long version;    // the single-assignment version of the VarSymbol or TypeSymbol
-        VarEntry(Name name, Long version) { this.name = name; this.version = version; }
-    }
-
     public class VarMap {
         // The maps allow VarSymbol or TypeSymbol (for TypeVar)
         // FinModel patch T7: names and versions of all symbols are held in one map of immutable entries,
